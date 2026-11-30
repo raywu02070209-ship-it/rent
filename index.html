@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261122l">
+<link rel="stylesheet" href="css/roles.css?v=20261130a">
 <title>套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -396,6 +396,12 @@ fieldset.grp .full{grid-column:1/-1}
 .pad{padding:6px 0 10px}
 .pad canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;width:100%;height:190px;background:#fff;border:2px dashed var(--line);border-radius:10px;touch-action:none;cursor:crosshair}
 .pad .pb{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.pad canvas{background-image:linear-gradient(to bottom,transparent calc(72% - 1px),#d9dfdc calc(72% - 1px),#d9dfdc 72%,transparent 72%)}
+@media (min-width:700px){
+  .pad canvas{height:clamp(300px,46vh,500px);border-width:3px}
+  .pad .pb{font-size:15px}
+  .pad .pb button{font-size:17px;padding:12px 22px;min-height:48px}
+}
 .idph{display:flex;gap:10px;flex-wrap:wrap}
 .idslot{display:flex;flex-direction:column;gap:6px;width:min(240px,100%)}
 .pick{display:flex;gap:6px}
@@ -2373,7 +2379,7 @@ function makePad(canvas){
   function size(){
     const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.round(r.width*dpr)); canvas.height = Math.max(1, Math.round(r.height*dpr));
-    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineWidth = 2.6; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#111";
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineWidth = Math.max(2.6, Math.min(4.2, r.height/90)); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#111";
     dirty = false;
   }
   const pt = e => { const r = canvas.getBoundingClientRect(); return {x:e.clientX-r.left, y:e.clientY-r.top}; };
@@ -2384,6 +2390,7 @@ function makePad(canvas){
   ["pointerup","pointercancel"].forEach(ev => canvas.addEventListener(ev, () => { drawing = false; try{ window.getSelection().removeAllRanges(); }catch(_){} }));
   document.addEventListener("selectstart", e => { if (drawing) e.preventDefault(); });
   size();
+  window.addEventListener("resize", () => { if (!dirty && canvas.isConnected) size(); });  // 平板轉向時（還沒簽）重新量尺寸
   return { clear(){ ctx.clearRect(0,0,canvas.width,canvas.height); dirty = false; }, empty(){ return !dirty; }, resize: size,
     data(){ // 裁切空白並輸出 PNG dataURL
       const w = canvas.width, h = canvas.height, px = ctx.getImageData(0,0,w,h).data; let x0=w,y0=h,x1=0,y1=0;
@@ -3360,9 +3367,9 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261122l"></script>
+<script src="js/roles.js?v=20261130a"></script>
 <script type="module">
-import "./js/fb.js?v=20261122l";
+import "./js/fb.js?v=20261130a";
 document.getElementById("authLoading").hidden = true;
 </script>
 </body>
