@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261130a">
+<link rel="stylesheet" href="css/roles.css?v=20261130b">
 <title>套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -2385,9 +2385,34 @@ function makePad(canvas){
   const pt = e => { const r = canvas.getBoundingClientRect(); return {x:e.clientX-r.left, y:e.clientY-r.top}; };
   ["touchstart","touchmove"].forEach(ev => canvas.addEventListener(ev, e => e.preventDefault(), {passive:false}));
   canvas.addEventListener("contextmenu", e => e.preventDefault());
-  canvas.addEventListener("pointerdown", e => { e.preventDefault(); try{ window.getSelection().removeAllRanges(); }catch(_){} canvas.setPointerCapture(e.pointerId); drawing = true; last = pt(e); ctx.beginPath(); ctx.arc(last.x,last.y,1.2,0,Math.PI*2); ctx.fillStyle="#111"; ctx.fill(); dirty = true; });
-  canvas.addEventListener("pointermove", e => { if (!drawing) return; const p = pt(e); ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); ctx.stroke(); last = p; dirty = true; });
-  ["pointerup","pointercancel"].forEach(ev => canvas.addEventListener(ev, () => { drawing = false; try{ window.getSelection().removeAllRanges(); }catch(_){} }));
+  // 防誤觸：用過 Apple Pencil 等觸控筆後，手掌／手指碰到螢幕一律忽略；手指簽名時，按住不動不會留下小點
+  let active = null, activeType = "", moved = false, downAt = 0, snap = null;
+  const ignore = e => (window.__penSeen && e.pointerType === "touch") || (active !== null && e.pointerId !== active && !(e.pointerType === "pen" && activeType === "touch"));
+  const dot = p => { ctx.beginPath(); ctx.arc(p.x,p.y,ctx.lineWidth/2,0,Math.PI*2); ctx.fillStyle="#111"; ctx.fill(); dirty = true; };
+  canvas.addEventListener("pointerdown", e => {
+    e.preventDefault(); try{ window.getSelection().removeAllRanges(); }catch(_){}
+    if (e.pointerType === "pen") window.__penSeen = true;
+    if (ignore(e)) return;
+    if (active !== null && activeType === "touch" && e.pointerType === "pen"){   // 手掌先碰到、筆才落下：把手掌畫到的復原
+      if (snap) ctx.putImageData(snap, 0, 0);
+      try{ canvas.releasePointerCapture(active); }catch(_){}
+    }
+    snap = e.pointerType === "touch" ? ctx.getImageData(0,0,canvas.width,canvas.height) : null;
+    try{ canvas.setPointerCapture(e.pointerId); }catch(_){} active = e.pointerId; activeType = e.pointerType; drawing = true; moved = false; downAt = Date.now(); last = pt(e);
+    if (e.pointerType !== "touch") dot(last);          // 筆／滑鼠：落筆就有點
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!drawing || e.pointerId !== active) return;
+    const p = pt(e);
+    if (!moved && e.pointerType === "touch" && Math.hypot(p.x-last.x, p.y-last.y) < 3) return;   // 手指微動不算
+    moved = true; ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); ctx.stroke(); last = p; dirty = true;
+  });
+  const end = e => {
+    if (e.pointerId !== active) return;
+    if (e.type === "pointerup" && e.pointerType === "touch" && !moved && Date.now()-downAt < 250) dot(last);   // 手指快速點一下才算一點
+    drawing = false; active = null; activeType = ""; snap = null; try{ window.getSelection().removeAllRanges(); }catch(_){}
+  };
+  ["pointerup","pointercancel"].forEach(ev => canvas.addEventListener(ev, end));
   document.addEventListener("selectstart", e => { if (drawing) e.preventDefault(); });
   size();
   window.addEventListener("resize", () => { if (!dirty && canvas.isConnected) size(); });  // 平板轉向時（還沒簽）重新量尺寸
@@ -3367,9 +3392,9 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261130a"></script>
+<script src="js/roles.js?v=20261130b"></script>
 <script type="module">
-import "./js/fb.js?v=20261130a";
+import "./js/fb.js?v=20261130b";
 document.getElementById("authLoading").hidden = true;
 </script>
 </body>
