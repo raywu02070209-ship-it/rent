@@ -6,8 +6,8 @@
   const now = new Date().toISOString();
   const A = "台中市西屯區示範路100號", B = "台中市北屯區範例街8號";
   const S = {};
-  S["properties/pA"] = {name:A, owners:["林示範"], createdAt:now};
-  S["properties/pB"] = {name:B, owners:["範例建設有限公司"], createdAt:now};
+  S["properties/pA"] = {name:A, owners:["林示範"], mgmt:{type:"pct", value:8}, createdAt:now};
+  S["properties/pB"] = {name:B, owners:["範例建設有限公司"], mgmt:{type:"room", value:500}, createdAt:now};
   const U = [
     ["uA1",A,"101","1F","陳","小姐","0912-000-101",M(-11,1),M(1,0),9500,19000,5],
     ["uA2",A,"102","1F","王","先生","0912-000-102",M(-5,15),M(7,14),9800,19600,15],
@@ -37,7 +37,28 @@
   R.forEach(([id,type,date,due,p,room,t,h,title,detail,vendor,amount,bearer,billing,status]) => {
     const u = U.find(x=>x[1]===p && x[2]===room);
     S["records/"+id] = {type,date,due,property:p,room,unitId:u?u[0]:"",tenant:t,honor:h,phone:"",title,detail,vendor,amount,bearer,billing,status,
-      doneDate:status==="done"?D(1,date):"",note:"",leaseStart:"",leaseEnd:"",rent:0,deposit:0,keyDeposit:0,createdAt:now,updatedAt:now};
+      doneDate:status==="done"?D(1,date):"",note:"",handling:"",leaseStart:"",leaseEnd:"",rent:0,deposit:0,keyDeposit:0,createdAt:now,updatedAt:now};
+  });
+  S["records/r3"].handling = "已代購立扇並送到房間，收據已附"; S["records/r5"].handling = "瓦斯行到府更換點火器，保固半年";
+  S["records/r7"].deposit = 21000;   // 退租退還押金
+  S["records/r9"] = {type:"sign",date:D(-8),due:"",property:B,room:"A2",unitId:"uB2",tenant:"吳○○",honor:"先生",phone:"",title:"A2 新房客簽約",detail:"",vendor:"",amount:0,bearer:"none",billing:"none",status:"done",
+    doneDate:D(-8),note:"",handling:"",leaseStart:M(-1,20),leaseEnd:M(11,19),rent:12500,deposit:25000,keyDeposit:500,createdAt:now,updatedAt:now};
+  // 租金：系統從上個月開始收租；上個月全部已收，這個月部分已收（有房客自己回報、有現金、有預繳）
+  const ym = n => M(n,1).slice(0,7);
+  S["settings/rent"] = {startMonth: ym(-1)};
+  const occ = U.filter(x => x[4]);
+  occ.forEach(([id,p,room,fl,t,h], i) => {
+    const R = U.find(x => x[0]===id)[9];
+    S[`rentPays/${id}_${ym(-1)}`] = {unitId:id, period:ym(-1), amount:R, property:p, room, tenantName:t+"○○"+h, paid:true, paidDate:M(-1,5), paidBy: i%2 ? "admin" : "tenant", payNote:"", createdAt:now, updatedAt:now};
+    if (i % 3 !== 2) S[`rentPays/${id}_${ym(0)}`] = {unitId:id, period:ym(0), amount:R, property:p, room, tenantName:t+"○○"+h, paid:true, paidDate:M(0,4), paidBy: i===1 ? "pre" : i%2 ? "admin" : "tenant", payNote: i===1 ? "預繳（系統啟用前已收）" : "", createdAt:now, updatedAt:now};
+  });
+  // 電費：上個月 1 號、這個月 1 號各抄一次
+  occ.forEach(([id,p,room,fl,t,h], i) => {
+    const base = 10000 + i * 3137, k1 = 180 + (i * 47) % 260, k2 = 200 + (i * 61) % 300, own = id === "uA3";
+    const mk = (n, prev, kwh, paid) => ({unitId:id, property:p, room, tenant:t+"○○"+h, date:M(n,1), mode:"single", prev:{r:prev}, cur:{r:prev+kwh}, kwh, rate:5, rateType:"fixed",
+      amount: own ? 0 : kwh*5, settle: own ? "owner" : "", paid, shareTenant:true, createdAt:M(n,1)+"T09:00:00Z"});
+    S[`meterReads/e${i}a`] = mk(-1, base, k1, true);
+    S[`meterReads/e${i}b`] = mk(0, base + k1, k2, i % 2 === 0);
   });
   // 兩份待簽合約：參觀者可以直接試簽
   S["contracts/cA4"] = {unitId:"uA4",property:A,room:"202",floor:"2F",status:"draft",kind:"sign",rent:10500,deposit:21000,
