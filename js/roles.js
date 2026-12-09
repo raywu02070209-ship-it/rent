@@ -450,7 +450,10 @@ function initRent(){
 /* ======================= 報表（管理員＋屋主） ======================= */
 function initReport(acc){
   const isOwner = !!acc, ids = acc ? (acc.unitIds || []) : null;
-  let rentPays = [], mReads = [], prop = "", mode = "month", ym = nowYM(), yr = nowYM().slice(0, 4), cFrom = today().slice(0, 8) + "01", cTo = today();
+  // 屋主只能看已結算的月份：當月要到次月 1 日才開放（例如 12 月報表 1/1 起才看得到）
+  const capYM = () => isOwner ? addM(nowYM(), -1) : "9999-12", capEnd = () => capYM() + "-31";
+  const lastDay = p => { const [y, m] = p.split("-").map(Number); return `${p}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`; };
+  let rentPays = [], mReads = [], prop = "", mode = "month", ym = isOwner ? capYM() : nowYM(), yr = (isOwner ? capYM() : nowYM()).slice(0, 4), cFrom = (isOwner ? capYM() : nowYM()) + "-01", cTo = isOwner ? lastDay(capYM()) : today();
   const tab = document.createElement("button"); tab.type = "button"; tab.role = "tab"; tab.id = "vReport"; tab.dataset.view = "report"; tab.setAttribute("aria-selected", "false"); tab.textContent = "報表";
   document.querySelector("nav.views").appendChild(tab);
   const view = document.createElement("div"); view.className = "view"; view.id = "viewReport"; view.hidden = true;
@@ -462,7 +465,9 @@ function initReport(acc){
   const uid = u => u.unitId || u.id;
   const props = () => [...new Set(myUnits().map(u => u.property))].filter(Boolean).sort();
   const mask = n => { n = String(n || ""); if (!n) return ""; const h = (n.match(/(先生|小姐|女士)$/) || [""])[0], b = n.slice(0, n.length - h.length); return b.slice(0, 1) + (b.length > 1 ? "○○" : "") + h; };
-  const range = () => mode === "month" ? [ym + "-01", ym + "-31"] : mode === "year" ? [yr + "-01-01", yr + "-12-31"] : [cFrom, cTo];
+  const range = () => { const r = mode === "month" ? [ym + "-01", ym + "-31"] : mode === "year" ? [yr + "-01-01", yr + "-12-31"] : [cFrom, cTo];
+    if (isOwner && r[1] > capEnd()) r[1] = lastDay(capYM());
+    return r; };
   const months = (a, b) => { const out = []; for (let p = a.slice(0, 7); p <= b.slice(0, 7) && out.length < 60; p = addM(p, 1)) out.push(p); return out; };
   const inR = (d, a, b) => d && d >= a && d <= b;
   const n0 = v => Math.round(+v || 0);
@@ -529,9 +534,10 @@ function initReport(acc){
     view.innerHTML = `<div class="rp-bar">
         ${ps.length > 1 ? `<label class="field"><span>物件</span><select id="rpProp">${ps.map(x => `<option ${x === prop ? "selected" : ""}>${E(x)}</option>`).join("")}</select></label>` : ""}
         <div class="field"><span>期間</span><div class="rp-seg">${[["month", "月報"], ["year", "年報"], ["custom", "自訂"]].map(([k, v]) => `<button type="button" data-rpmode="${k}" class="${mode === k ? "on" : ""}">${v}</button>`).join("")}</div></div>
-        ${mode === "month" ? `<label class="field"><span>月份</span><input type="month" id="rpYM" value="${E(ym)}"></label>` : mode === "year" ? `<label class="field"><span>年份</span><select id="rpYr">${Array.from({ length: 6 }, (_, i) => String(+nowYM().slice(0, 4) - i)).map(y => `<option ${y === yr ? "selected" : ""}>${y}</option>`).join("")}</select></label>`
-          : `<label class="field"><span>從</span><input type="date" id="rpFrom" value="${E(cFrom)}"></label><label class="field"><span>到</span><input type="date" id="rpTo" value="${E(cTo)}"></label>`}
+        ${mode === "month" ? `<label class="field"><span>月份</span><input type="month" id="rpYM" value="${E(ym)}"${isOwner ? ` max="${capYM()}"` : ""}></label>` : mode === "year" ? `<label class="field"><span>年份</span><select id="rpYr">${Array.from({ length: 6 }, (_, i) => String(+(isOwner ? capYM() : nowYM()).slice(0, 4) - i)).map(y => `<option ${y === yr ? "selected" : ""}>${y}</option>`).join("")}</select></label>`
+          : `<label class="field"><span>從</span><input type="date" id="rpFrom" value="${E(cFrom)}"${isOwner ? ` max="${lastDay(capYM())}"` : ""}></label><label class="field"><span>到</span><input type="date" id="rpTo" value="${E(cTo)}"${isOwner ? ` max="${lastDay(capYM())}"` : ""}></label>`}
         <button type="button" class="primary rp-dl" id="rpPdf">下載 PDF</button></div>
+      ${isOwner ? `<p class="hint rp-cap">每月報表於次月 1 日結算後開放查看，目前可查看到 ${E(zhYM(capYM()))}。</p>` : ""}
       ${!isOwner && pobj ? `<div class="rp-mg"><b>代管費設定（${E(shortProp(prop))}）</b><select id="rpMgT"><option value="">不收代管費</option>${Object.entries(MG).map(([k, v]) => `<option value="${k}" ${mg.type === k ? "selected" : ""}>${v}</option>`).join("")}</select>
         <input id="rpMgV" inputmode="decimal" value="${E(mg.value ?? "")}" placeholder="${mg.type === "pct" ? "例如 8" : "金額"}"><span>${mg.type === "pct" ? "%" : "元"}</span><button type="button" id="rpMgSave">儲存</button></div>` : ""}
       ${prop ? html(prop) : `<p class="hint">還沒有物件資料。</p>`}`;
@@ -539,8 +545,9 @@ function initReport(acc){
   view.addEventListener("change", e => {
     const t = e.target;
     if (t.id === "rpMgT"){ const u = t.parentElement.querySelector("span"); if (u) u.textContent = t.value === "pct" ? "%" : "元"; return; }
-    if (t.id === "rpProp") prop = t.value; else if (t.id === "rpYM" && /^\d{4}-\d{2}$/.test(t.value)) ym = t.value; else if (t.id === "rpYr") yr = t.value;
+    if (t.id === "rpProp") prop = t.value; else if (t.id === "rpYM" && /^\d{4}-\d{2}$/.test(t.value)) ym = t.value > capYM() ? capYM() : t.value; else if (t.id === "rpYr") yr = t.value;
     else if (t.id === "rpFrom") cFrom = t.value; else if (t.id === "rpTo") cTo = t.value; else return;
+    if (isOwner){ const L = lastDay(capYM()); if (cTo > L) cTo = L; if (cFrom > L) cFrom = L; }
     draw();
   });
   view.addEventListener("click", async e => {
