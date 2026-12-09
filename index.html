@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261209c">
+<link rel="stylesheet" href="css/roles.css?v=20261209d">
 <title>套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -736,6 +736,7 @@ fieldset.grp .full{grid-column:1/-1}
       <label class="field"><span>房號</span><input id="u_room" placeholder="例：3F-2" required></label>
       <label class="field"><span>樓層（接在地址後面）</span><input id="u_floor" list="floorList" placeholder="輸入數字即可，例：3 或 3之2"><datalist id="floorList"><option value="1樓"><option value="2樓"><option value="3樓"><option value="4樓"><option value="5樓"><option value="6樓"><option value="7樓"></datalist></label>
       <label class="field full"><span>屋主（出租人）</span><select id="u_ownerSel"></select><input id="u_owner" type="hidden"></label>
+      <label class="field full"><span>出租狀態</span><select id="u_occ"><option value="">自動（有填房客就算出租中）</option><option value="rented">出租中</option><option value="vacant">空房</option></select></label>
       <div class="field"><span>目前房客</span><div class="who"><input id="u_tenant" placeholder="姓氏或姓名，空房留空" aria-label="目前房客姓名"><select id="u_honor" aria-label="稱謂"><option value="">稱謂</option><option value="先生">先生</option><option value="小姐">小姐</option></select></div></div>
       <label class="field"><span>房客電話</span><input id="u_phone" inputmode="tel" placeholder="選填"></label>
       <label class="field full u-acc"><span>房客登入 Email（填了就開通房客帳號）</span><input id="u_tenantEmail" type="email" inputmode="email" autocomplete="off" placeholder="選填，例如 tenant@gmail.com"></label>
@@ -1211,12 +1212,12 @@ function renderUnits(){
   const byProp = {};
   [...units].sort(roomSort).forEach(u => (byProp[u.property] ||= []).push(u));
   pick.innerHTML = '<option value="">— 不指定，手動輸入 —</option>' + Object.entries(byProp).map(([p,us]) =>
-    `<optgroup label="${esc(p)}">` + us.map(u=>`<option value="${esc(u.id)}">${esc(u.room)}${u.tenant?"　"+esc(unitTenants(u)):"　（空房）"}</option>`).join("") + `</optgroup>`).join("");
+    `<optgroup label="${esc(p)}">` + us.map(u=>`<option value="${esc(u.id)}">${esc(u.room)}${u.tenant?"　"+esc(unitTenants(u)):""}${rented(u)?"":"　（空房）"}</option>`).join("") + `</optgroup>`).join("");
   if (units.some(u=>u.id===cur)) pick.value = cur;
 
   const q = uQuery.trim().toLowerCase(), t = today();
   const list = [...units].filter(u => !q || [u.property,u.room,u.tenant,u.tenant2,u.phone,u.phone2,u.note,u.emergency].join(" ").toLowerCase().includes(q)).sort(roomSort);
-  const occ = units.filter(u=>u.tenant).length;
+  const occ = units.filter(rented).length;
   $("uCount").textContent = uLoaded ? `${units.length} 間・出租中 ${occ}・空房 ${units.length-occ}` : "";
   if (!list.length && (q || !allProps().length)){
     $("unitList").innerHTML = `<div class="empty">${!uLoaded ? "<strong>讀取中…</strong>" : !units.length
@@ -1229,7 +1230,7 @@ function renderUnits(){
   list.forEach(u => (groups[u.property] ||= []).push(u));
   const openCount = u => records.filter(r => r.status!=="done" && (r.unitId===u.id || unitKey(r.property,r.room)===unitKey(u.property,u.room))).length;
   $("unitList").innerHTML = Object.entries(groups).map(([p,us]) => `
-    <section class="pgroup"><h3><button type="button" class="tog" data-tog="p:${esc(p)}" aria-expanded="${isOpen("p:"+p)}"><span class="chev" aria-hidden="true"></span>${esc(p)}</button><small>${us.length} 間・出租中 ${us.filter(u=>u.tenant).length}</small>${canWrite?`<span class="gact"><button type="button" data-addroom="${esc(p)}">＋ 新增房號</button><button type="button" data-renprop="${esc(p)}">修改地址</button>${!us.length && !records.some(r=>r.property===p) && properties.some(x=>x.name===p)?`<button type="button" class="danger" data-rmprop="${esc(p)}">移除物件</button>`:""}</span>`:""}</h3>
+    <section class="pgroup"><h3><button type="button" class="tog" data-tog="p:${esc(p)}" aria-expanded="${isOpen("p:"+p)}"><span class="chev" aria-hidden="true"></span>${esc(p)}</button><small>${us.length} 間・出租中 ${us.filter(rented).length}</small>${canWrite?`<span class="gact"><button type="button" data-addroom="${esc(p)}">＋ 新增房號</button><button type="button" data-renprop="${esc(p)}">修改地址</button>${!us.length && !records.some(r=>r.property===p) && properties.some(x=>x.name===p)?`<button type="button" class="danger" data-rmprop="${esc(p)}">移除物件</button>`:""}</span>`:""}</h3>
     ${renamingProp===p ? `<form class="pren" data-renform="${esc(p)}"><label class="pren-l">物件地址<input id="propRenInput" value="${esc(p)}" aria-label="物件地址"></label>
       ${contracts.some(c=>c.property===p && c.status==="signed") ? `<label class="pren-c"><input type="checkbox" id="propRenSigned"> 已簽好的合約也一起改（只是修正錯字時再勾；地址真的不同請不要勾）</label>` : ""}
       <span class="pren-a"><button type="submit" class="primary">儲存</button><button type="button" data-cancelren="1">取消</button></span>
@@ -1238,11 +1239,11 @@ function renderUnits(){
     ${editingOwners===p ? `<form class="oedit" data-ownersform="${esc(p)}"><input id="ownersInput" value="${esc(ownersOf(p).join("、"))}" placeholder="屋主姓名，多位用「、」分開" aria-label="屋主姓名"><button type="submit" class="primary">儲存</button><button type="button" data-cancelowners="1">取消</button></form>`
       : `<div class="owners">屋主：${ownersOf(p).length ? ownersOf(p).map(o=>`<span class="chip">${esc(o)}</span>`).join("") : "尚未登記"}${canWrite && properties.some(x=>x.name===p)?`<button type="button" data-editowners="${esc(p)}">${ownersOf(p).length?"編輯":"＋ 登記屋主"}</button>`:""}</div>`}
     ${!us.length?`<div class="pempty">尚未建立房號。按「＋ 新增房號」把這個物件的房間建起來，整棟出租可以房號填「整棟」。</div>`:""}
-    ${floorGroups(us).map(([fl, fus], _i, all) => { const fk = "f:"+p+"|"+fl, hasH = all.length>1||fl!=="未分樓層"; return `${hasH?`<button type="button" class="flh tog" data-tog="${esc(fk)}" aria-expanded="${isOpen(fk)}"><span class="chev" aria-hidden="true"></span><span>${esc(fl)}</span><small>${fus.length} 間・出租中 ${fus.filter(u=>u.tenant).length}・空房 ${fus.filter(u=>!u.tenant).length}</small></button>`:""}${hasH && !isOpen(fk) ? "" : `<div class="units">${fus.map(u => {
-      const soon = u.tenant && u.leaseEnd && u.leaseEnd<=addDays(t,60);
-      const chip = !u.tenant ? '<span class="chip u-off">空房</span>' : soon ? `<span class="chip u-soon">${u.leaseEnd<t?"租約已到期":"即將到期"}</span>` : '<span class="chip u-on">出租中</span>';
+    ${floorGroups(us).map(([fl, fus], _i, all) => { const fk = "f:"+p+"|"+fl, hasH = all.length>1||fl!=="未分樓層"; return `${hasH?`<button type="button" class="flh tog" data-tog="${esc(fk)}" aria-expanded="${isOpen(fk)}"><span class="chev" aria-hidden="true"></span><span>${esc(fl)}</span><small>${fus.length} 間・出租中 ${fus.filter(rented).length}・空房 ${fus.filter(u=>!rented(u)).length}</small></button>`:""}${hasH && !isOpen(fk) ? "" : `<div class="units">${fus.map(u => {
+      const soon = rented(u) && u.leaseEnd && u.leaseEnd<=addDays(t,60);
+      const chip = !rented(u) ? '<span class="chip u-off">空房</span>' : soon ? `<span class="chip u-soon">${u.leaseEnd<t?"租約已到期":"即將到期"}</span>` : '<span class="chip u-on">出租中</span>';
       const n = openCount(u);
-      return `<article class="unit ${u.tenant?"":"vacant"}">
+      return `<article class="unit ${rented(u)?"":"vacant"}">
         <div class="uh"><span class="room">${esc(u.room)}</span>${u.floor?`<span class="hint">${esc(u.floor)}</span>`:""}${chip}</div>
         <dl>
           ${u.owner && ownersOf(u.property).length!==1?`<dt>屋主</dt><dd>${esc(u.owner)}</dd>`:""}
@@ -1439,8 +1440,8 @@ $("form").addEventListener("submit", async e => {
     else { data.createdAt = data.updatedAt; await col.add(data); toast("已新增"); }
     if (syncU){
       const patch = data.type==="moveout"
-        ? {tenant:"", honor:"", phone:"", tenantEmail:"", tenant2:"", honor2:"", phone2:"", tenantEmail2:"", leaseStart:"", leaseEnd:"", emergency:"", keyDeposit:0, meter:{mode:"", start:"", start110:"", start220:"", date:""}, lastTenant: who(data.tenant,data.honor) || unitTenants(syncU) || "", vacantSince: data.leaseEnd || data.date}
-        : {...(syncU.tenant2 && data.tenant===unitTenants(syncU) ? {} : {tenant:data.tenant, honor:data.honor, phone:data.phone, tenant2:"", honor2:"", phone2:""}), leaseStart:data.leaseStart, leaseEnd:data.leaseEnd, rent:data.rent, deposit:data.deposit, keyDeposit:data.keyDeposit};
+        ? {occ:"", tenant:"", honor:"", phone:"", tenantEmail:"", tenant2:"", honor2:"", phone2:"", tenantEmail2:"", leaseStart:"", leaseEnd:"", emergency:"", keyDeposit:0, meter:{mode:"", start:"", start110:"", start220:"", date:""}, lastTenant: who(data.tenant,data.honor) || unitTenants(syncU) || "", vacantSince: data.leaseEnd || data.date}
+        : {occ:"", ...(syncU.tenant2 && data.tenant===unitTenants(syncU) ? {} : {tenant:data.tenant, honor:data.honor, phone:data.phone, tenant2:"", honor2:"", phone2:""}), leaseStart:data.leaseStart, leaseEnd:data.leaseEnd, rent:data.rent, deposit:data.deposit, keyDeposit:data.keyDeposit};
       patch.updatedAt = data.updatedAt;
       try{ await ucol.doc(syncU.id).update(patch); toast(data.type==="moveout" ? `已儲存，${syncU.room} 改為空房` : `已儲存，${syncU.room} 房客資料已更新`); }
       catch(e){ toast("紀錄已儲存，但房號資料沒有更新"); }
@@ -1470,7 +1471,10 @@ $("fStatus").onchange = e => { filter.status = e.target.value; render(); };
 $("fBill").onchange = e => { filter.bill = e.target.value; render(); };
 $("fSearch").oninput = e => { filter.q = e.target.value; render(); };
 
-const UF = ["property","room","floor","owner","tenant","honor","phone","tenantEmail","tenant2","honor2","phone2","tenantEmail2","leaseStart","leaseEnd","rent","deposit","keyDeposit","emergency","payDay","note"];
+// 出租狀態：房號上手動選的優先，沒選就看有沒有填房客
+const rented = u => u.occ==="rented" ? true : u.occ==="vacant" ? false : !!u.tenant;
+window.__rented = rented;
+const UF = ["property","room","floor","owner","occ","tenant","honor","phone","tenantEmail","tenant2","honor2","phone2","tenantEmail2","leaseStart","leaseEnd","rent","deposit","keyDeposit","emergency","payDay","note"];
 function openUnit(id){
   if (!canWrite){ toast("你目前只能檢視，無法新增或修改"); return; }
   uEditing = id ? units.find(u=>u.id===id) : null; uConfirmDel = false;
@@ -2183,7 +2187,7 @@ function fillUnitOptions(sel){
   const byProp = {};
   [...units].sort(roomSort).forEach(u => (byProp[u.property] ||= []).push(u));
   $("c_unit").innerHTML = '<option value="">— 選擇房號 —</option>' + Object.entries(byProp).map(([p,us]) =>
-    `<optgroup label="${esc(p)}">${us.map(u=>`<option value="${esc(u.id)}">${esc(u.room)}${u.tenant?"（目前："+esc(who(u.tenant,u.honor))+"）":"（空房）"}</option>`).join("")}</optgroup>`).join("");
+    `<optgroup label="${esc(p)}">${us.map(u=>`<option value="${esc(u.id)}">${esc(u.room)}${u.tenant?"（目前："+esc(who(u.tenant,u.honor))+"）":""}${rented(u)?"":"（空房）"}</option>`).join("")}</optgroup>`).join("");
   $("c_unit").value = sel || "";
 }
 function syncMeter(){
@@ -2629,7 +2633,7 @@ async function finishSigning(){
     }
     // 3. 房號
     const u = units.find(x=>x.id===c.unitId);
-    if (u){ try{ await ucol.doc(u.id).update({ tenant:c.tenant.name, honor:c.tenant.honor||"", phone:c.tenant.phone,
+    if (u){ try{ await ucol.doc(u.id).update({ occ:"", tenant:c.tenant.name, honor:c.tenant.honor||"", phone:c.tenant.phone,
       tenant2: c.hasCoTenant ? c.tenant2.name : "", honor2: c.hasCoTenant ? (c.tenant2.honor||"") : "", phone2: c.hasCoTenant ? c.tenant2.phone : "", leaseStart:c.leaseStart, leaseEnd:c.leaseEnd, rent:+c.rent||0, deposit:+c.deposit||0, keyDeposit:keyDepTotal(c), meter: c.elecMode==="self" ? {mode:"self"} : (c.meterMode==="split" ? {mode:"split", start110:c.elec110||"", start220:c.elec220||"", date:c.signDate} : {mode:"single", start:c.elecStart||"", date:c.signDate}),
       emergency:[c.tenant.emName, c.tenant.emRel, c.tenant.emPhone].filter(Boolean).join(" "), payDay: c.payDay?`每月 ${c.payDay} 號`:(u.payDay||""), owner: c.owner || u.owner || "", contractId:c.id, updatedAt:now }); }catch(_){} }
     // 4. 代理人簽名
@@ -2709,7 +2713,7 @@ $("rForm").addEventListener("submit", async e => {
       try{ recordId = (await col.add(rec)).id; await ccol.doc(c.id).update({recordId}); }catch(_){}
     }
     const u = units.find(x=>x.id===c.unitId);
-    if (u){ try{ await ucol.doc(u.id).update({ tenant:c.tenant.name, honor:c.tenant.honor||"", phone:c.tenant.phone,
+    if (u){ try{ await ucol.doc(u.id).update({ occ:"", tenant:c.tenant.name, honor:c.tenant.honor||"", phone:c.tenant.phone,
       tenant2: c.hasCoTenant ? c.tenant2.name : "", honor2: c.hasCoTenant ? (c.tenant2.honor||"") : "", phone2: c.hasCoTenant ? c.tenant2.phone : "",
       leaseStart:c.leaseStart, leaseEnd:c.leaseEnd, rent:+c.rent||0, deposit:+c.deposit||0, keyDeposit:keyDepTotal(c),
       ...(c.kind==="renew" ? {} : {meter: c.elecMode==="self" ? {mode:"self"} : (c.meterMode==="split" ? {mode:"split", start110:c.elec110||"", start220:c.elec220||"", date:c.signDate} : {mode:"single", start:c.elecStart||"", date:c.signDate})}),
@@ -3393,9 +3397,9 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261209c"></script>
+<script src="js/roles.js?v=20261209d"></script>
 <script type="module">
-import "./js/fb.js?v=20261209c";
+import "./js/fb.js?v=20261209d";
 document.getElementById("authLoading").hidden = true;
 </script>
 </body>

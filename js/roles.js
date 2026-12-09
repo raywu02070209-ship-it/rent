@@ -338,7 +338,7 @@ function initMeter(){
   }
   function rowHTML(u){
     const { mode, rate, avg, fromContract } = setup(u);
-    const tenant = u.tenant ? `${E(u.tenant)}${E(u.honor || "")}` : `<span class="mt-vac">空房</span>`;
+    const tenant = (u.tenant ? `${E(u.tenant)}${E(u.honor || "")}` : "") + (window.__rented && !window.__rented(u) ? ` <span class="mt-vac">空房</span>` : (!u.tenant ? `<span class="mt-vac">出租中</span>` : ""));
     if (mode === "self") return `<div class="mt-row mt-self"><div class="mt-h"><b>${E(u.room)}</b>${tenant}</div><small>台電獨立電表，房客自行繳費，不需抄表</small></div>`;
     const pv = prevOf(u, mode), keys = mode === "split" ? [["r110", "110V"], ["r220", "220V"]] : [["r", ""]];
     const how = fromContract ? `<span class="mt-how">依合約：${avg ? "台電平均電價" : `每度 ${E(rate)} 元`}</span>`
