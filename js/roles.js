@@ -144,6 +144,13 @@ function initTenant(acc){
     const RN = { yes: "我要續約", no: "不續約", talk: "想先聊聊" };
     const drawRenew = () => {
       const el = $("tpRenew"), l = rns.filter(r => r.status && String(r.leaseEnd) >= addDays(today(), -30)).sort((a, b) => String(a.leaseEnd).localeCompare(String(b.leaseEnd)));
+      if (!l.length && window.__preview){   // 管理員預覽：還沒詢問時先顯示範例，讓你看房客會看到什麼
+        const ri = acc.rentInfo || {}, u = ids.find(i => ri[i] && ri[i].leaseEnd && ri[i].leaseEnd >= today() && ri[i].leaseEnd <= addDays(today(), 60));
+        el.hidden = !u; if (!u) return;
+        el.innerHTML = `<h2>續約確認</h2><p class="tp-pv">預覽：這是範例。在首頁「60 天內租約到期」按「推播詢問續約」後，房客才會看到這張卡片。</p><div class="tp-rn"><p>你的租約（${E(rooms[u] || "")}）將於 <b>${E(zhDate(ri[u].leaseEnd))}</b> 到期，請問是否續約？</p>
+          <label class="tp-f"><span>想補充的話（選填）</span><textarea rows="2" placeholder="例：想續約一年" disabled></textarea></label>
+          <div class="tp-rn-btns"><button type="button" class="tp-primary" disabled>我要續約</button><button type="button" disabled>想先聊聊</button><button type="button" disabled>不續約</button></div></div>`;
+        return; }
       el.hidden = !l.length; if (!l.length) return;
       el.innerHTML = `<h2>續約確認</h2>` + l.map(r => { const ans = r.status !== "asked" && editing !== r.id;
         return `<div class="tp-rn"><p>你的租約（${E(rooms[r.unitId] || r.room || "")}）將於 <b>${E(zhDate(r.leaseEnd))}</b> 到期，請問是否續約？</p>
