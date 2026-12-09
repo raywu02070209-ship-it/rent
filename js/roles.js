@@ -9,16 +9,27 @@ const REQ_TYPE = { repair: "報修", purchase: "代購", assist: "其他協助" 
 const APPC = () => window.__app || {};
 const APPNAME = () => APPC().name || "套房管理系統";
 const isAdminEmail = e => (window.__adminEmails || []).includes(String(e || "").toLowerCase());
-async function notifyAdmin(kind, subject, lines){
+// opt.email=false：只推播不寄信；opt.push={title, body}：推播的標題與內容（預設用信件主旨與第一行以後的內容）
+async function notifyAdmin(kind, subject, lines, opt = {}){
   try{
     const site = location.origin + location.pathname;
     const esc2 = t => String(t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
     if (!APPC().notifyUrl) return;
-    const body = JSON.stringify({ key: APPC().notifyKey, client: APPC().id || "", kind, subject,
+    const push = opt.push || { title: subject, body: lines.slice(1).join("　").slice(0, 180) || lines.join(" ").slice(0, 180) };
+    const body = JSON.stringify({ key: APPC().notifyKey, client: APPC().id || "", kind, subject, email: opt.email !== false, push: { ...push, url: site },
       text: lines.join("\n") + "\n\n打開" + APPNAME() + "：" + site,
       html: `<div style="font-family:sans-serif;font-size:15px;line-height:1.7">${lines.map(l => `<div>${esc2(l)}</div>`).join("")}<p style="margin-top:18px"><a href="${esc2(site)}" style="background:#2b5d52;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">打開${esc2(APPNAME())}</a></p></div>` });
     // text/plain + no-cors：不觸發跨網域預檢，Apps Script 照樣收得到
     await fetch(APPC().notifyUrl, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body, keepalive: true });
+  }catch(_){}
+}
+// 管理員送給房客的推播（報修進度、電費帳單）：內容由通知程式自己讀資料產生，並核對管理員身分
+async function pushTenants(kind, data){
+  try{
+    if (!APPC().notifyUrl || window.__preview || !window.__fb || !window.__fb.idToken) return;
+    const idToken = await window.__fb.idToken();
+    await fetch(APPC().notifyUrl, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ key: APPC().notifyKey, client: APPC().id || "", kind, idToken, ...data }), keepalive: true });
   }catch(_){}
 }
 const REQ_STATUS = { new: "已送出，等待處理", todo: "已受理", doing: "處理中", done: "已完成", rejected: "不處理" };
@@ -192,6 +203,8 @@ function initTenant(acc){
             proof.push({ id: (await window.__fb.upload(blob, { type: blob.type || f.type })).id, name: f.name, type: blob.type || f.type || "" }); }
           await window.__fb.setDoc("meterReads/" + b.dataset.tpaysend, { paid: true, paidDate: new Date().toLocaleDateString("sv-SE"), paidBy: "tenant", payProof: proof, payNote: note.trim(), updatedAt: new Date().toISOString() }, true);
           payOpen = ""; payFiles = []; payBusy = false; toast("已回報繳費，謝謝！"); drawMeter();
+          { const r = parts.flat().find(x => x.id === b.dataset.tpaysend) || {};
+            notifyAdmin("pay", `【房客回報已繳電費】${r.room || ""} ${acc.name || ""}`, [`房客回報已繳電費：`, `房號：${r.room || ""}　金額：${r.amount != null ? "$" + Number(r.amount).toLocaleString() : ""}`, `已附繳費證明，請到網站確認。`], { email: false }); }
         }catch(x){ payBusy = false; b.disabled = false; b.textContent = "送出";
           err(x && /permission|權限/i.test(String(x.code || x.message)) ? "系統還在設定中，請稍後再試，或直接告訴管理人。" : "送出失敗，請檢查網路後再試一次。"); }
       }
@@ -366,6 +379,7 @@ function initTenantRent(acc){
         const d = { paid: true, paidDate: today(), paidBy: "tenant", payProof: proof, payNote: note, updatedAt: now };
         await window.__fb.setDoc("rentPays/" + k, ex ? d : { ...d, unitId: uid, period: p, amount: billAmt(i, p), room: rooms[uid] || "", tenantName: acc.name || "", createdAt: now }, true);
         open = ""; files = []; busy = false; toast("已回報繳費，謝謝！"); draw();
+        notifyAdmin("pay", `【房客回報已繳租金】${rooms[uid] || ""} ${acc.name || ""}`, [`房客回報已繳租金：`, `房號：${rooms[uid] || ""}　${billLabel(i, p)}　$${Number(billAmt(i, p)).toLocaleString()}`, `已附匯款證明，請到網站確認。`], { email: false });
       }catch(x){ busy = false; b.disabled = false; b.textContent = "送出";
         err(x && /permission|權限/i.test(String(x.code || x.message)) ? "系統還在設定中，請稍後再試，或直接告訴管理人。" : "送出失敗，請檢查網路後再試一次。"); }
     }
@@ -860,6 +874,7 @@ function initMeter(){
         else { const id = await window.__fb.addDoc("meterReads", d); lastSaved.push({ id, ...d }); } }
       if (Object.keys(bills).length) window.__fb.setDoc("settings/meter", { bills }, true).catch(() => {});
       toast(`已儲存 ${list.length} 間的抄表`);
+      { const ids = lastSaved.filter(x => x.shareTenant && x.settle !== "owner" && x.amount > 0 && !x.paid).map(x => x.id); if (ids.length) pushTenants("bill", { ids }); }
       lastProp = prop; sec.querySelectorAll(".mt-row[data-uid] [data-cur], .mt-row[data-uid] [data-prev]").forEach(i => i.value = "");
       view.dataset.date = date; sumDate = date; draw(); showDone();
     }catch(_){ err("儲存失敗，請再試一次。"); btn.disabled = false; btn.textContent = `儲存「${shortProp(prop)}」的抄表`; }
@@ -1056,7 +1071,8 @@ function initAdmin(){
   // ---- 紀錄存檔後：同步報修狀態、退租自動停用房客帳號 ----
   window.__afterRecordSave = data => {
     // 房客線上申請的紀錄：處理狀態、預約日期、處理方式、完成日期同步給房客看
-    if (data.requestId) window.__fb.setDoc("requests/" + data.requestId, { status: data.status, due: data.due || "", handling: data.handling || "", doneDate: data.status === "done" ? (data.doneDate || "") : "", updatedAt: nowISO() }, true).catch(() => {});
+    if (data.requestId) window.__fb.setDoc("requests/" + data.requestId, { status: data.status, due: data.due || "", handling: data.handling || "", doneDate: data.status === "done" ? (data.doneDate || "") : "", updatedAt: nowISO() }, true)
+      .then(() => pushTenants("reqStatus", { requestId: data.requestId })).catch(() => {});
     if (data.type === "moveout" && data.unitId){
       accList.filter(a => a.role === "tenant" && (a.unitIds || []).includes(data.unitId)).forEach(a => {
         const left = a.unitIds.filter(i => i !== data.unitId);
@@ -1100,7 +1116,7 @@ function initAdmin(){
     const r = reqList.find(x => x.id === (b.dataset.rqok || b.dataset.rqno)); if (!r) return;
     b.disabled = true;
     try{
-      if (b.dataset.rqno){ await window.__fb.setDoc("requests/" + r.id, { status: "rejected", updatedAt: nowISO() }, true); return; }
+      if (b.dataset.rqno){ await window.__fb.setDoc("requests/" + r.id, { status: "rejected", updatedAt: nowISO() }, true); pushTenants("reqStatus", { requestId: r.id }); return; }
       const u = units.find(x => x.id === r.unitId) || {};
       const first = String(r.desc).split("\n")[0], now = nowISO();
       const rec = { type: r.type === "repair" ? "repair" : r.type === "purchase" ? "purchase" : "assist", date: String(r.createdAt).slice(0, 10) || today(), due: "",
@@ -1110,7 +1126,7 @@ function initAdmin(){
         vendor: "", amount: 0, bearer: "landlord", billing: "none", status: "todo", doneDate: "", note: "房客線上申請",
         leaseStart: "", leaseEnd: "", rent: 0, deposit: 0, keyDeposit: 0, requestId: r.id, createdAt: now, updatedAt: now };
       const res = await col.add(rec);
-      await window.__fb.setDoc("requests/" + r.id, { status: "todo", recordId: res.id, updatedAt: now }, true);
+      await window.__fb.setDoc("requests/" + r.id, { status: "todo", recordId: res.id, updatedAt: now }, true); pushTenants("reqStatus", { requestId: r.id });
       toast("已轉成紀錄，房客那邊會顯示「已受理」");
     }catch(_){ b.disabled = false; toast("沒有成功，請再試一次"); }
   };

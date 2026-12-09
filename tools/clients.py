@@ -47,7 +47,7 @@ def entry_html(cid, cfg):
 def write_entry(cid):
     cfg = read_cfg(cid); d = R / "c" / cid
     (d / "index.html").write_text(entry_html(cid, cfg), encoding="utf8")
-    shutil.copy(R / "icon.png", d / "icon.png")
+    for ic in R.glob("icon*.png"): shutil.copy(ic, d / ic.name)
     m = json.loads((R / "manifest.webmanifest").read_text(encoding="utf8"))
     m["name"] = cfg["name"]; m["short_name"] = cfg.get("short") or cfg["name"][:8]
     (d / "manifest.webmanifest").write_text(json.dumps(m, ensure_ascii=False), encoding="utf8")
@@ -75,10 +75,11 @@ Firebase 專案：{pid}
 4. [ ] Storage → 建立（同地區）→ 規則：貼上 storage.rules 並發布
 5. [ ] Storage CORS：在 Google Cloud Shell 執行
        gcloud storage buckets update gs://{cfg['firebase']['storageBucket']} --cors-file=cors.json
-6. [ ] Apps Script「套房管理通知」：執行 python3 tools/clients.py gas，把輸出貼到 CLIENTS 區塊，
+6. [ ] Firebase 控制台 → 專案設定 → Cloud Messaging → 網路推播憑證 →「產生金鑰組」，把金鑰貼到 c/{cid}/config.js 的 vapidKey
+7. [ ] Apps Script「套房管理通知」：執行 python3 tools/clients.py gas，把輸出貼到 CLIENTS 區塊，
        然後「部署 → 管理部署作業 → 編輯 → 新版本」（網址不變）
-7. [ ] 用管理員 Email 註冊、收驗證信，登入確認看得到管理員畫面
-8. [ ] 把網址交給客戶，提醒他用 {cfg['admins'][0]} 註冊
+8. [ ] 用管理員 Email 註冊、收驗證信，登入確認看得到管理員畫面
+9. [ ] 把網址交給客戶，提醒他用 {cfg['admins'][0]} 註冊
 """, encoding="utf8")
     return out
 
@@ -97,7 +98,7 @@ def main():
         if fb["projectId"] == "rent-chengrui": sys.exit("這是承睿自己的 Firebase 專案，客戶要用新的專案")
         admins = [x.strip().lower() for x in a.admin]
         if not all(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", x) for x in admins): sys.exit("管理員 Email 格式不對")
-        cfg = {"name": a.name, "short": a.short or "", "admins": admins, "notifyKey": "n-" + secrets.token_hex(8),
+        cfg = {"name": a.name, "short": a.short or "", "admins": admins, "notifyKey": "n-" + secrets.token_hex(8), "vapidKey": "",
                "firebase": fb, "created": datetime.date.today().isoformat(), "disabled": False}
         (R / "c" / a.cid).mkdir(parents=True); write_cfg(a.cid, cfg); write_entry(a.cid)
         print("已建立", SITE + "c/" + a.cid + "/"); print("開通資料：", kit(a.cid))
@@ -112,8 +113,13 @@ def main():
         for cid in client_ids():
             c = read_cfg(cid); print(f"{cid}\t{c['name']}\t{', '.join(c['admins'])}\t{c['firebase']['projectId']}\t{'暫停' if c.get('disabled') else '使用中'}\t{SITE}c/{cid}/")
     elif a.cmd == "gas":
-        rows = [f'  "{read_cfg(c)["notifyKey"]}": {{ name: {json.dumps(read_cfg(c)["name"], ensure_ascii=False)}, to: {json.dumps(", ".join(read_cfg(c)["admins"]))}, project: "{read_cfg(c)["firebase"]["projectId"]}", site: "{SITE}c/{c}/" }},'
-                for c in client_ids() if not read_cfg(c).get("disabled")]
-        print("const CLIENTS = {\n  \"rent-chengrui-notify\": { name: \"套房管理系統\", to: \"raywu02070209@gmail.com\", project: \"rent-chengrui\", site: \"" + SITE + "\" },\n" + "\n".join(rows) + "\n};")
+        line = lambda key, name, admins, fb, site: f'  "{key}": {{ name: {json.dumps(name, ensure_ascii=False)}, admins: {json.dumps(admins)}, project: "{fb["projectId"]}", apiKey: "{fb["apiKey"]}", site: "{site}" }},'
+        own = (R / "js/firebase-config.js").read_text(encoding="utf8")
+        ofb = {k: re.search(k + r'\s*:\s*"([^"]+)"', own).group(1) for k in ("projectId", "apiKey")}
+        rows = [line("rent-chengrui-notify", "套房管理系統", ["raywu02070209@gmail.com"], ofb, SITE)]
+        for c in client_ids():
+            cfg = read_cfg(c)
+            if not cfg.get("disabled"): rows.append(line(cfg["notifyKey"], cfg["name"], cfg["admins"], cfg["firebase"], SITE + "c/" + c + "/"))
+        print("const CLIENTS = {\n" + "\n".join(rows) + "\n};")
 
 if __name__ == "__main__": main()

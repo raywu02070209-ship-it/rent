@@ -12,6 +12,7 @@ import { firebaseConfig, ADMIN_EMAILS, APP } from "./firebase-config.js";
 const app = initializeApp(firebaseConfig);
 window.__adminEmails = ADMIN_EMAILS;
 window.__app = APP;
+window.__fbApp = app;
 // 同業客戶：把畫面上的系統名稱換成客戶自己的名稱
 if (APP.name && APP.name !== "套房管理系統"){
   document.title = APP.name;
@@ -172,8 +173,10 @@ $("authReset").onclick = async () => {
 };
 $("authRecheck").onclick = async () => { await auth.currentUser.reload(); await auth.currentUser.getIdToken(true); route(auth.currentUser); };
 $("authResend").onclick = async () => { try { await sendEmailVerification(auth.currentUser); showAuth("verify", "已重新寄出驗證信。"); } catch (e) { showAuth("verify", zhAuthErr(e)); } };
-$("authOut").onclick = () => signOut(auth);
-document.addEventListener("click", e => { if (e.target && e.target.id === "logoutBtn") signOut(auth).then(() => location.reload()); });
+// 登出前先移除這台裝置的推播（避免下一個登入的人收到上一個人的通知）
+const doSignOut = async () => { try{ window.__beforeSignOut && await Promise.race([window.__beforeSignOut(), new Promise(r => setTimeout(r, 2500))]); }catch(_){} return signOut(auth); };
+$("authOut").onclick = () => doSignOut();
+document.addEventListener("click", e => { if (e.target && e.target.id === "logoutBtn") doSignOut().then(() => location.reload()); });
 
 let started = false;
 async function route(u){
@@ -188,6 +191,7 @@ async function route(u){
       if (role !== "tenant" && role !== "owner") return showAuth("denied");
     }catch(e){ return showAuth("denied"); }
   }
+  window.__email = (u.email || "").toLowerCase(); window.__authRole = role;
   // 管理員的「預覽身分」：用自己的帳號看屋主／房客看到的畫面
   let preview = null;
   if (role === "admin"){ try{ preview = JSON.parse(sessionStorage.getItem("rolePreview") || "null"); }catch(_){} }
@@ -208,6 +212,7 @@ async function route(u){
   const ro = { can: async () => role === "admin" };
   hub.resolve({ db: role === "admin" ? dbApi : roleDb(role, acc), assets: role === "owner" ? null : assetsApi,
     downloads: downloadsApi, user: role === "admin" ? null : ro, role, acc });
+  window.dispatchEvent(new Event("rl-signed-in"));
 }
 setPersistence(auth, browserLocalPersistence).catch(() => {});
 onAuthStateChanged(auth, u => route(u));
@@ -282,4 +287,5 @@ window.__fb = {
   upload,
   list: (col, filters) => getDocs(filters ? query(collection(fs, col), ...filters.map(f => where(...f))) : collection(fs, col)).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))),
   get: path => getDoc(doc(fs, path)).then(d => d.exists() ? d.data() : null),
+  idToken: () => auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(""),
 };

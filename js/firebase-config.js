@@ -6,6 +6,7 @@ const OWN = {
   name: "套房管理系統",
   admins: ["raywu02070209@gmail.com"],
   notifyKey: "rent-chengrui-notify",
+  vapidKey: "",   // Firebase 控制台 → 專案設定 → Cloud Messaging → 網路推播憑證
   firebase: {
     apiKey: "AIzaSyAOf8DUJdlElHgcZtk7GEazAOeDQycOrFU",
     authDomain: "rent-chengrui.firebaseapp.com",
@@ -25,4 +26,4 @@ if (C.disabled) { document.body.innerHTML = '<p style="font:16px sans-serif;padd
 export const firebaseConfig = C.firebase;
 // 管理員（可使用全部功能）
 export const ADMIN_EMAILS = C.admins.map(e => e.toLowerCase());
-export const APP = { id: CLIENT_ID, name: C.name, notifyUrl: NOTIFY_URL, notifyKey: C.notifyKey };
+export const APP = { id: CLIENT_ID, name: C.name, notifyUrl: NOTIFY_URL, notifyKey: C.notifyKey, vapidKey: C.vapidKey || "" };

@@ -247,3 +247,27 @@ body.role-owner .owners{display:none}
 .mt-oprop button{border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:999px;padding:6px 14px;font:inherit;font-size:.92em;cursor:pointer}
 .mt-oprop button.on{background:var(--accent,#2f6f5e);border-color:var(--accent,#2f6f5e);color:#fff}
 .mt-ogrp{font-size:1.05em;margin:18px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--line,#ddd)}
+
+/* ---- 加到桌面／推播提示 ---- */
+.pw-sheet{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9990;max-width:520px;margin:0 auto;background:var(--surface,#fff);color:var(--fg,#111);border:1px solid var(--line,#d9ded9);border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.pw-row{display:flex;gap:12px;align-items:center}
+.pw-row img{width:44px;height:44px;border-radius:10px;flex:none}
+.pw-row b{font-size:1.02em}
+.pw-row p{margin:2px 0 0;font-size:.9em;opacity:.8;line-height:1.5}
+.pw-act{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.pw-act button,.pw-btn{border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:10px;padding:9px 16px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+.pw-primary{background:#2b5d52 !important;border-color:#2b5d52 !important;color:#fff !important;font-weight:600}
+.pw-msg{margin:10px 0 0;font-size:.88em;color:#b03a2e}
+body.pw-has-sheet{padding-bottom:150px}
+.pw-modal{position:fixed;inset:0;z-index:9995;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.pw-modal[hidden]{display:none}
+.pw-box{background:var(--surface,#fff);color:var(--fg,#111);border-radius:18px;padding:20px 20px calc(16px + env(safe-area-inset-bottom));max-width:480px;width:100%;max-height:85vh;overflow:auto}
+.pw-box h3{margin:0 0 10px;font-size:1.15em}
+.pw-box p{line-height:1.6}
+.pw-steps{margin:8px 0 4px;padding-left:1.4em;line-height:1.7}
+.pw-steps li{margin:0 0 10px}
+.pw-steps small{display:block;opacity:.7;font-size:.85em}
+.pw-ic{width:22px;height:22px;vertical-align:-5px;color:#1a73e8;margin:0 2px}
+.pw-note{font-size:.88em;opacity:.8}
+.pw-close{display:block;width:100%;margin-top:14px;border:0;background:#2b5d52;color:#fff;border-radius:12px;padding:12px;font:inherit;font-weight:600;cursor:pointer}
+@media print{.pw-sheet,.pw-modal{display:none !important}}

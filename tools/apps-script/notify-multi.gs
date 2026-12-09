@@ -1,37 +1,157 @@
 /**
  * 套房管理通知（多客戶版）——整個 Apps Script 專案只要這一個檔案
- * 1) doPost：網站上房客送出報修／簽約時呼叫，依 key 寄信給該客戶的管理員
+ * 1) doPost：網站呼叫
+ *    - 房客送出報修／簽約（request、sign）：寄信＋推播給管理員
+ *    - 房客回報已繳電費／租金（pay）：只推播給管理員
+ *    - 管理員更新報修進度（reqStatus）、存電費抄表（bill）：推播給房客（核對管理員身分、內容由這裡讀資料產生）
  * 2) weeklyLeaseDigest：每週一早上 9 點，輪流讀每個客戶的 Firestore，寄租約到期提醒
  * 新增客戶後：在 rent 資料夾執行 python3 tools/clients.py gas，把輸出整段取代下面的 CLIENTS，
  *            存檔 →「部署 → 管理部署作業 → 編輯（鉛筆）→ 版本：新版本 → 部署」（網址不變）
- * 注意：承睿的 Google 帳號要是每個客戶 Firebase 專案的擁有者，才讀得到資料
+ * 注意：承睿的 Google 帳號要是每個客戶 Firebase 專案的擁有者，才讀得到資料、送得出推播
  */
 // ==== CLIENTS（由 tools/clients.py gas 產生）====
 const CLIENTS = {
-  "rent-chengrui-notify": { name: "套房管理系統", to: "raywu02070209@gmail.com", project: "rent-chengrui", site: "https://raywu02070209-ship-it.github.io/rent/" },
+  "rent-chengrui-notify": { name: "套房管理系統", admins: ["raywu02070209@gmail.com"], project: "rent-chengrui", apiKey: "AIzaSyAOf8DUJdlElHgcZtk7GEazAOeDQycOrFU", site: "https://raywu02070209-ship-it.github.io/rent/" },
 };
 // ==== CLIENTS END ====
 const LD_DAYS = 60;
+const REQ_TYPE_ = { repair: "報修", purchase: "代購", assist: "其他協助" };
+const REQ_STATUS_ = { todo: "已受理", doing: "處理中", done: "已處理完成", rejected: "不處理" };
 
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents), C = CLIENTS[d.key];
-    if (!C) return ContentService.createTextOutput('denied');
-    MailApp.sendEmail({
-      to: C.to,
-      subject: String(d.subject || C.name + '通知').slice(0, 200),
-      body: String(d.text || '').slice(0, 5000),
-      htmlBody: String(d.html || '').slice(0, 10000),
-      name: C.name
-    });
-    return ContentService.createTextOutput('ok');
+    if (!C) return out_('denied');
+    if (d.kind === 'reqStatus') return out_(pushReqStatus_(C, d));
+    if (d.kind === 'bill') return out_(pushBills_(C, d));
+    // 房客端送來的：寄信（pay 不寄）＋推播給管理員
+    if (d.email !== false && d.kind !== 'pay') {
+      MailApp.sendEmail({
+        to: C.admins.join(','),
+        subject: String(d.subject || C.name + '通知').slice(0, 200),
+        body: String(d.text || '').slice(0, 5000),
+        htmlBody: String(d.html || '').slice(0, 10000),
+        name: C.name
+      });
+    }
+    const p = d.push || {};
+    pushTo_(C, C.admins, { title: String(p.title || d.subject || C.name).slice(0, 80), body: String(p.body || '').slice(0, 200), url: C.site, tag: d.kind || '' });
+    return out_('ok');
   } catch (err) {
-    return ContentService.createTextOutput('error');
+    console.error(err);
+    return out_('error');
   }
+}
+function out_(t) { return ContentService.createTextOutput(String(t)); }
+
+// ---------- Firestore（用承睿帳號的權限讀寫） ----------
+function fsUrl_(C, path) { return 'https://firestore.googleapis.com/v1/projects/' + C.project + '/databases/(default)/documents/' + path; }
+function fsFetch_(url, opt) {
+  opt = opt || {};
+  opt.headers = Object.assign({ Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, opt.headers || {});
+  opt.muteHttpExceptions = true;
+  return UrlFetchApp.fetch(url, opt);
+}
+function fsDoc_(f) { const o = {}; Object.keys(f || {}).forEach(k => o[k] = ldVal_(f[k])); return o; }
+function fsGet_(C, path) {
+  const r = fsFetch_(fsUrl_(C, path));
+  if (r.getResponseCode() !== 200) return null;
+  const j = JSON.parse(r.getContentText()); const o = fsDoc_(j.fields); o._id = j.name.split('/').pop(); o._fields = j.fields || {}; return o;
+}
+function fsList_(C, col) {
+  const out = []; let page = '';
+  do {
+    const r = fsFetch_(fsUrl_(C, col) + '?pageSize=300' + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+    if (r.getResponseCode() !== 200) break;
+    const j = JSON.parse(r.getContentText());
+    (j.documents || []).forEach(d => { const o = fsDoc_(d.fields); o._id = d.name.split('/').pop(); o._fields = d.fields || {}; out.push(o); });
+    page = j.nextPageToken || '';
+  } while (page);
+  return out;
+}
+function fsPatch_(C, path, obj) {
+  const fields = {}; Object.keys(obj).forEach(k => fields[k] = { stringValue: String(obj[k]) });
+  fsFetch_(fsUrl_(C, path) + '?' + Object.keys(obj).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&'),
+    { method: 'patch', contentType: 'application/json', payload: JSON.stringify({ fields: fields }) });
+}
+function fsDelete_(C, path) { fsFetch_(fsUrl_(C, path), { method: 'delete' }); }
+
+// ---------- 推播 ----------
+function pushTo_(C, emails, msg) {
+  const want = emails.map(e => String(e || '').toLowerCase()).filter(String);
+  if (!want.length) return 0;
+  let n = 0;
+  fsList_(C, 'pushTokens').filter(t => want.indexOf(String(t.email || '').toLowerCase()) >= 0).forEach(t => {
+    const r = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + C.project + '/messages:send', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': C.project },
+      payload: JSON.stringify({ message: { token: t._id, webpush: { headers: { Urgency: 'high', TTL: '86400' },
+        data: { title: String(msg.title || C.name), body: String(msg.body || ''), url: String(msg.url || C.site), tag: String(msg.tag || '') } } } })
+    });
+    const code = r.getResponseCode();
+    if (code === 200) n++;
+    else if (code === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(r.getContentText())) fsDelete_(C, 'pushTokens/' + t._id);   // 裝置已取消通知
+    else console.warn('push ' + code + ' ' + r.getContentText().slice(0, 300));
+  });
+  return n;
+}
+// 確認是管理員本人呼叫（用 Firebase 登入憑證查 Email）
+function callerEmail_(C, idToken) {
+  if (!idToken) return '';
+  const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + C.apiKey,
+    { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: idToken }), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) { console.warn('lookup ' + r.getContentText().slice(0, 300)); return ''; }
+  const u = (JSON.parse(r.getContentText()).users || [])[0] || {};
+  return u.emailVerified ? String(u.email || '').toLowerCase() : '';
+}
+function isAdmin_(C, d) { const e = callerEmail_(C, d.idToken); return !!e && C.admins.map(x => x.toLowerCase()).indexOf(e) >= 0; }
+
+function zhDate_(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (+m[2]) + '月' + (+m[3]) + '日' : ''; }
+
+// 報修進度：狀態或預約日期有變才通知房客
+function pushReqStatus_(C, d) {
+  if (!isAdmin_(C, d)) return 'denied';
+  const id = String(d.requestId || '').replace(/[^\w-]/g, ''); if (!id) return 'bad';
+  const r = fsGet_(C, 'requests/' + id); if (!r || !r.email) return 'none';
+  const sig = [r.status, r.due || '', r.doneDate || ''].join('|');
+  if (r.pushedSig === sig || r.status === 'new') return 'same';
+  const t = REQ_TYPE_[r.type] || '申請', st = REQ_STATUS_[r.status] || r.status;
+  let body = '你的' + t + '（' + String(r.desc || '').slice(0, 30) + '）' + st;
+  if (r.status === 'done' && r.doneDate) body = '你的' + t + '（' + String(r.desc || '').slice(0, 30) + '）已於 ' + zhDate_(r.doneDate) + ' 處理完成';
+  else if (r.due && r.status !== 'rejected') body += '，預計 ' + zhDate_(r.due) + ' 處理';
+  const n = pushTo_(C, [r.email], { title: t + '進度更新' + (r.room ? '・' + r.room : ''), body: body + '。', url: C.site, tag: 'req-' + id });
+  fsPatch_(C, 'requests/' + id, { pushedSig: sig });
+  return 'sent ' + n;
+}
+
+// 電費帳單：存抄表後通知該房的房客（每筆只通知一次）
+function pushBills_(C, d) {
+  if (!isAdmin_(C, d)) return 'denied';
+  const ids = (d.ids || []).map(x => String(x).replace(/[^\w-]/g, '')).filter(String).slice(0, 200);
+  if (!ids.length) return 'none';
+  const tenants = fsList_(C, 'access').filter(a => a.role === 'tenant');
+  let n = 0;
+  ids.forEach(id => {
+    const r = fsGet_(C, 'meterReads/' + id);
+    if (!r || r.pushedAt || r.settle === 'owner' || r.paid === true || !(Number(r.amount) > 0)) return;
+    if (r._fields.shareTenant && r._fields.shareTenant.booleanValue !== true) return;
+    const emails = tenants.filter(a => ((a._fields.unitIds || {}).arrayValue || {}).values && a._fields.unitIds.arrayValue.values.some(v => v.stringValue === r.unitId)).map(a => a._id);
+    if (emails.length) {
+      const mo = Number(String(r.date || '').split('-')[1]) || '';
+      n += pushTo_(C, emails, { title: (mo ? mo + '月' : '') + '電費帳單・' + (r.room || ''),
+        body: '本期用電 ' + Number(r.kwh || 0).toLocaleString() + ' 度，電費 $' + Number(r.amount).toLocaleString() + '。繳費後請到系統按「回報已繳費」並上傳截圖。', url: C.site, tag: 'bill-' + id });
+    }
+    fsPatch_(C, 'meterReads/' + id, { pushedAt: new Date().toISOString() });
+  });
+  return 'sent ' + n;
 }
 
 function testMail() {
-  Object.keys(CLIENTS).forEach(k => MailApp.sendEmail(CLIENTS[k].to, CLIENTS[k].name + '測試信', '收到這封信，代表 Email 通知設定成功。'));
+  Object.keys(CLIENTS).forEach(k => MailApp.sendEmail(CLIENTS[k].admins.join(','), CLIENTS[k].name + '測試信', '收到這封信，代表 Email 通知設定成功。'));
+}
+// 測試推播：送一則通知到管理員已開啟通知的裝置
+function testPush() {
+  Object.keys(CLIENTS).forEach(k => console.log(CLIENTS[k].name + '：送出 ' + pushTo_(CLIENTS[k], CLIENTS[k].admins, { title: '測試通知', body: '收到這則通知，代表手機推播設定成功。', url: CLIENTS[k].site, tag: 'test' }) + ' 則'));
 }
 
 function setupWeeklyLeaseDigest() {
@@ -88,5 +208,5 @@ function leaseDigestFor_(C, always) {
       : `<p>目前沒有 ${LD_DAYS} 天內到期的租約。</p>`}
     <p style="margin:18px 0 0"><a href="${C.site}" style="background:#2b5d52;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:700">打開${esc(C.name)}</a></p>
     <p style="margin:14px 0 0;font-size:12px;color:#8a948e">這封信每週一早上 9 點自動寄出；沒有快到期的租約時不會寄。</p></div>`;
-  MailApp.sendEmail({ to: C.to, subject: `【租約到期提醒】${list.length ? list.length + " 間租約 " + LD_DAYS + " 天內到期" : "本週沒有快到期的租約"}`, htmlBody: html, name: C.name });
+  MailApp.sendEmail({ to: C.admins.join(","), subject: `【租約到期提醒】${list.length ? list.length + " 間租約 " + LD_DAYS + " 天內到期" : "本週沒有快到期的租約"}`, htmlBody: html, name: C.name });
 }

@@ -47,6 +47,13 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paid', 'paidDate', 'paidBy', 'payProof', 'payNote', 'updatedAt']);
     }
 
+    // 推播通知：每台裝置的通知碼，只能新增／更新成自己的 Email、刪除自己的
+    match /pushTokens/{id} {
+      allow create, update: if signedIn() && request.resource.data.email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['email', 'uid', 'role', 'ua', 'updatedAt']) && id.size() < 400;
+      allow delete: if signedIn() && resource.data.email == request.auth.token.email;
+    }
+
     // 房客：報修申請（只能新增、看自己的）
     match /requests/{id} {
       allow read: if hasRole('tenant') && resource.data.uid == request.auth.uid;
