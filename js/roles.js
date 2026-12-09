@@ -535,7 +535,7 @@ function initRenewAdmin(){
     const uid = li.dataset.exunit, end = li.dataset.exend; if (!uid) return;
     const r = rn.find(x => x.id === uid + "_" + end);
     let el = li.querySelector(".ex-rn"); if (!el){ el = document.createElement("span"); el.className = "ex-rn"; li.append(el); }
-    el.innerHTML = (r ? `<em class="rn-${E(r.status)}">${E(r.status === "asked" ? `已詢問${+r.askCount > 1 ? " " + r.askCount + " 次" : ""}，等房客回覆` : ST[r.status] || r.status)}${r.note ? "：" + E(r.note) : ""}</em>` : `<em>剩 60 天起每天早上 10 點自動詢問</em>`)
+    el.innerHTML = (r ? `<em class="rn-${E(r.status)}">${E(r.status === "asked" ? `已詢問${+r.askCount > 1 ? " " + r.askCount + " 次" : ""}，等房客回覆` : ST[r.status] || r.status)}${r.note ? "：" + E(r.note) : ""}</em>` : `<em>早上 10 點會自動推播詢問</em>`)
       + `<button type="button" data-rnask="${E(uid)}" data-rnend="${E(end)}">${r ? "再推播一次" : "推播詢問續約"}</button>`;
   });
   box.addEventListener("click", async e => {
