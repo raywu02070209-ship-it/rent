@@ -1259,7 +1259,11 @@ function initAdmin(){
       const cc = remoteCopy(c), u = units.find(x => x.id === c.unitId), pc = prevContractOf(u);
       await ccol.doc(c.id).update({ shareTenant: true, tenant: cc.tenant, tenant2: cc.tenant2, guarantor: cc.guarantor, cleaning: cc.cleaning || "agent", floor: cc.floor || c.floor || "",
         seals: cc.seals, prevIdPhotos: (pc && pc.idPhotos) || [], updatedAt: nowISO() });
-      toast(has ? "已開放，房客登入後就能簽署" : "已開放。這間房還沒有房客帳號，請到「帳號權限」新增");
+      if (!has){ toast("已開放。這間房還沒有房客帳號，請到「帳號權限」新增"); return; }
+      // 推播通知房客來線上簽約
+      const res = await pushToUnits([{ unitId: c.unitId, tag: "sign-" + c.id, title: `續約合約已準備好・${c.room || (u && u.room) || ""}`,
+        body: `新的租約${c.leaseStart && c.leaseEnd ? `（${zhDate(c.leaseStart)} 至 ${zhDate(c.leaseEnd)}）` : ""}已經準備好，請打開系統，在「我的合約」先預覽內容，再線上簽名送出。` }]);
+      toastLong("已開放線上簽；" + pushResultMsg(res, { [c.unitId]: (c.room || "") + (u && u.tenant ? " " + u.tenant + (u.honor || "") : "") }));
       return;
     }
     // 房客已簽 → 代理人確認
