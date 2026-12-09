@@ -59,7 +59,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261209o">
+<link rel="stylesheet" href="css/roles.css?v=20261209p">
 <title>【示範】套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -3506,16 +3506,16 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261209o"></script>
+<script src="js/roles.js?v=20261209p"></script>
 <script type="module">
-import "./js/demo/fb-demo.js?v=20261209o";
+import "./js/demo/fb-demo.js?v=20261209p";
 document.getElementById("authLoading").hidden = true;
 </script>
 <div id="updBar" class="upd-bar" hidden role="status"><span>系統有新版本</span><button type="button" id="updBtn">點這裡更新</button><button type="button" id="updLater" aria-label="稍後再說">稍後</button></div>
 <script>
 // 新版提醒：定期抓最新的 index.html 比對版本號，有新版就在上方提示，一按就載入新版（不用再手動清快取）
 (function(){
-  var V = "20261209o";
+  var V = "20261209p";
   if (/demo\.html/.test(location.pathname)) return;
   var shown = false, snoozeUntil = 0;
   function check(){

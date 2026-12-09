@@ -175,3 +175,7 @@ body.role-owner .owners{display:none}
 .mt-exist{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--ok,#2f7a45);font-weight:600;margin:4px 0}
 .mt-exist button{font-size:13px;padding:4px 12px}
 .mt-row.mt-has:not([data-editing]) input:disabled{border-style:dashed;border-color:var(--line,#ccc)}
+.mt-ownck{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted,#666);margin:2px 0;cursor:pointer}
+.mt-ownck input{width:18px;height:18px}
+.mt-row.mt-own .mt-amt{color:var(--muted,#666)}
+.mt-row.mt-own .mt-rt{opacity:.45}

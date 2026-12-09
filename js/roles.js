@@ -20,6 +20,8 @@ async function notifyAdmin(kind, subject, lines){
 }
 const REQ_STATUS = { new: "已送出，等待處理", todo: "已受理", doing: "處理中", done: "已完成", rejected: "不處理" };
 const shortProp = p => String(p || "").replace(/^(台|臺)中市.{1,3}區/, "");
+// 抄表紀錄的電費文字：房東自行結算的只記度數，不算錢
+const chargeTxt = (r, money, fmtN) => r.settle === "owner" ? `${fmtN(r.kwh)} 度（房東自行結算）` : `${fmtN(r.kwh)} 度 × ${r.rate} 元 = ${money(r.amount)}`;
 const unitLabel = u => `${shortProp(u.property)} ${u.room}`;
 function afterRender(fn){ const orig = window.render; window.render = function(){ const r = orig.apply(this, arguments); try{ fn(); }catch(e){ console.error(e); } return r; }; }
 
@@ -151,8 +153,8 @@ function initTenant(acc){
       const l = parts.flat().sort((a, b) => String(b.date + b.createdAt).localeCompare(String(a.date + a.createdAt))).slice(0, 24);
       const el = $("tpMeter"); el.hidden = false;
       el.innerHTML = `<h2>電費紀錄</h2>` + (l.length ? "" : `<p class="tp-hint">目前還沒有電費紀錄。管理人抄完電表後，度數和電費會出現在這裡。</p>`) + l.map(r => `<div class="tp-req">
-        <div class="tp-req-h"><span class="tp-chip">${E(zhDate(r.date))}</span><span class="tp-st ${r.paid ? "st-done" : "st-todo"}">${r.paid ? "已繳" : "待繳"}</span></div>
-        <p>${ids.length > 1 ? E(r.room) + "　" : ""}${E(line(r))}</p><p><b>${fmtN(r.kwh)} 度 × ${E(r.rate)} 元 = ${money(r.amount)}</b></p></div>`).join("");
+        <div class="tp-req-h"><span class="tp-chip">${E(zhDate(r.date))}</span>${r.settle === "owner" ? "" : `<span class="tp-st ${r.paid ? "st-done" : "st-todo"}">${r.paid ? "已繳" : "待繳"}</span>`}</div>
+        <p>${ids.length > 1 ? E(r.room) + "　" : ""}${E(line(r))}</p><p><b>${E(chargeTxt(r, money, fmtN))}</b></p></div>`).join("");
     };
     for (let i = 0; i < ids.length; i += 30){ const k = parts.length; parts.push([]);
       window.__fb.watch("meterReads", l => { parts[k] = l; drawMeter(); }, [["unitId", "in", ids.slice(i, i + 30)], ["shareTenant", "==", true]]); }
@@ -228,7 +230,7 @@ function initOwnerMeter(acc){
     view.innerHTML = `<div class="mt-owner"><p class="hint">這裡是管理人每次抄電表的度數與電費（僅供閱覽）。</p>` + (withReads.length ? withReads.map(u => `<section class="mt-hist"><h3>${E(u.property)}　${E(u.room)}</h3>${byUnit(u).map(r => `<div class="mt-hrow mt-om">
         <div class="mt-oh"><span>${E(zhDate(r.date))}</span>${r.tenant ? `<span>${E(r.tenant)}</span>` : ""}</div>
         <div class="mt-ol">${E(line(r))}</div>
-        <div><b class="mt-ok">${fmtN(r.kwh)} 度 × ${E(r.rate)} 元 = ${money(r.amount)}</b></div></div>`).join("")}</section>`).join("")
+        <div><b class="mt-ok">${E(chargeTxt(r, money, fmtN))}</b></div></div>`).join("")}</section>`).join("")
       : `<section class="mt-hist"><p class="tp-hint">目前還沒有抄表紀錄。</p></section>`) + `</div>`;
   }
   const parts = [];
@@ -320,7 +322,7 @@ function initMeter(){
     const keep = view.dataset.reset ? [] : [...view.querySelectorAll(".mt-row[data-uid] input")].filter(i => (!i.hasAttribute("data-prev") || i.dataset.touched) && (!i.closest(".mt-row").dataset.rid || i.closest(".mt-row").dataset.editing)).map(i => [i.closest(".mt-row").dataset.uid, i.getAttribute("data-cur") ? "c" + i.dataset.cur : i.getAttribute("data-prev") ? "p" + i.dataset.prev : "rate", i.value, i === document.activeElement]);
     const ps = props(); if (propFilter && !ps.includes(propFilter)) propFilter = "";
     const shown = propFilter ? [propFilter] : ps;
-    const unpaid = reads.filter(r => !r.paid && r.amount > 0);
+    const unpaid = reads.filter(r => !r.paid && r.amount > 0 && r.settle !== "owner");
     view.innerHTML = `
       <div class="mt-top">
         <label class="field"><span>抄表日期</span><input type="date" id="mtDate" value="${E(view.dataset.date || today())}"></label>
@@ -355,7 +357,8 @@ function initMeter(){
     const lock = ex && !unlocked ? " disabled" : "";
     const how = fromContract ? `<span class="mt-how">依合約：${avg ? "台電平均電價" : `每度 ${E(rate)} 元`}</span>`
       : `<label class="mt-how">系統沒有這間的合約，計費方式：<select data-price="${E(u.id)}"><option value="fixed" ${avg ? "" : "selected"}>每度固定</option><option value="avg" ${avg ? "selected" : ""}>台電平均電價</option></select></label>`;
-    return `<div class="mt-row${ex ? " mt-has" : ""}" data-uid="${E(u.id)}" data-mode="${ex ? ex.mode : mode}" data-prop="${E(u.property)}"${(ex ? ex.rateType === "avg" : avg) ? ' data-avg="1"' : ""}${ex ? ` data-rid="${E(ex.id)}"` : ""}${unlocked ? ' data-editing="1"' : ""}>
+    const own = ex ? ex.settle === "owner" : (u.meter || {}).settle === "owner";
+    return `<div class="mt-row${ex ? " mt-has" : ""}${own ? " mt-own" : ""}"${own ? ' data-own="1"' : ""} data-uid="${E(u.id)}" data-mode="${ex ? ex.mode : mode}" data-prop="${E(u.property)}"${(ex ? ex.rateType === "avg" : avg) ? ' data-avg="1"' : ""}${ex ? ` data-rid="${E(ex.id)}"` : ""}${unlocked ? ' data-editing="1"' : ""}>
       <div class="mt-h"><b>${E(u.room)}</b>${tenant}<label class="mt-mode">電表：<select data-mmode="${E(u.id)}" aria-label="${E(u.room)} 電表型式"><option value="single" ${mode === "split" ? "" : "selected"}>單一電表</option><option value="split" ${mode === "split" ? "selected" : ""}>110V／220V 分開</option></select></label></div>
       ${keys.map(([k, lb]) => `<div class="mt-in">
         ${lb ? `<span class="mt-lb">${lb}</span>` : ""}
@@ -364,6 +367,7 @@ function initMeter(){
         <label><small>本次</small><input data-cur="${k}" inputmode="decimal" value="${ex ? E((ex.cur || {})[k] ?? "") : ""}" placeholder="輸入本次度數"${lock}></label>
       </div>`).join("")}
       ${how}
+      <label class="mt-ownck"><input type="checkbox" data-settle="${E(u.id)}" ${own ? "checked" : ""}${lock}> 房東自行與房客結算（只記錄度數，不計電費）</label>
       ${ex ? `<div class="mt-exist">${unlocked ? "修改中：改完按下方儲存" : `✓ ${E(zhDate(ex.date))} 已抄表，度數已帶入`}${unlocked ? "" : `<button type="button" data-unlock="${E(ex.id)}">修改</button>`}</div>` : ""}
       <div class="mt-res"><small>${E(ex ? "" : (pv.from || "沒有上次紀錄，請填上次度數"))}</small>${(ex ? ex.rateType === "avg" : avg) ? `<span class="mt-rt">依上方台電帳單均價</span>` : `<span class="mt-rt">每度 <input data-rate inputmode="decimal" value="${E(ex ? ex.rate : rate)}"${lock}> 元</span>`}<b class="mt-amt"></b></div>
     </div>`;
@@ -371,17 +375,17 @@ function initMeter(){
   function rowVals(row){
     const g = sel => { const o = {}; row.querySelectorAll(`[${sel}]`).forEach(i => o[i.getAttribute(sel)] = num(i.value)); return o; };
     const avg = row.dataset.avg === "1", bill = avg ? billVals(row.dataset.prop) : null;
-    return { mode: row.dataset.mode, prev: g("data-prev"), cur: g("data-cur"), avg, bill, rate: avg ? (bill.rate ?? 0) : (num(row.querySelector("[data-rate]").value) ?? 0) };
+    return { own: row.dataset.own === "1", mode: row.dataset.mode, prev: g("data-prev"), cur: g("data-cur"), avg, bill, rate: avg ? (bill.rate ?? 0) : (num(row.querySelector("[data-rate]").value) ?? 0) };
   }
   function updRow(row){
     const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate), el = row.querySelector(".mt-amt");
     el.className = "mt-amt" + (r && r.err ? " bad" : "");
-    el.textContent = !r ? "" : r.err ? r.err : (v.avg && !(v.rate > 0)) ? `${fmtN(r.kwh)} 度，請在上方填本期平均電價` : `${fmtN(r.kwh)} 度 × ${v.rate} = ${money(r.amount)}`;
+    el.textContent = !r ? "" : r.err ? r.err : v.own ? `${fmtN(r.kwh)} 度（房東自行結算）` : (v.avg && !(v.rate > 0)) ? `${fmtN(r.kwh)} 度，請在上方填本期平均電價` : `${fmtN(r.kwh)} 度 × ${v.rate} = ${money(r.amount)}`;
   }
   function updSum(){
     view.querySelectorAll(".mt-prop[data-sec]").forEach(sec => {
       let n = 0, tot = 0;
-      sec.querySelectorAll(".mt-row[data-uid]").forEach(row => { if (row.dataset.rid && !row.dataset.editing) return; const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (r && !r.err){ n++; tot += r.amount; } });
+      sec.querySelectorAll(".mt-row[data-uid]").forEach(row => { if (row.dataset.rid && !row.dataset.editing) return; const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (r && !r.err){ n++; if (!v.own) tot += r.amount; } });
       const el = sec.querySelector("[data-psum]"); if (el) el.textContent = n ? `本次 ${n} 間，電費合計 ${money(tot)}` : "";
     });
   }
@@ -395,6 +399,9 @@ function initMeter(){
     else if (e.target.id === "mtPast"){ if (!e.target.value) return; view.dataset.date = e.target.value; view.dataset.reset = "1"; unlockedRows.clear(); doneShown = false; lastSaved = []; sumDate = e.target.value; draw(); }
     else if (e.target.id === "mtDate"){ view.dataset.date = e.target.value; view.dataset.reset = "1"; unlockedRows.clear(); doneShown = false; lastSaved = []; draw(); }
     else if (e.target.id === "mtDefRate"){ const r = num(e.target.value); if (r != null){ await window.__fb.setDoc("settings/meter", { rate: r }, true); toast("已更新預設電費"); } }
+    else if (e.target.dataset.settle){ const row = e.target.closest(".mt-row"), on = e.target.checked;
+      if (on) row.dataset.own = "1"; else delete row.dataset.own; row.classList.toggle("mt-own", on); updRow(row); updSum();
+      if (!row.dataset.rid) await window.__fb.setDoc("units/" + e.target.dataset.settle, { meter: { settle: on ? "owner" : "" } }, true); }
     else if (e.target.dataset.mmode){ await window.__fb.setDoc("units/" + e.target.dataset.mmode, { meter: { modeSel: e.target.value } }, true); toast(e.target.value === "split" ? "已改為 110V／220V 分開抄" : "已改為單一電表"); }
     else if (e.target.dataset.sumprop !== undefined){ sumProp = e.target.value; const box = e.target.closest(".mt-sum"); box.outerHTML = sumBox(); }
     else if (e.target.dataset.sumdate !== undefined){ sumDate = e.target.value; const box = e.target.closest(".mt-sum"); box.querySelector("pre").textContent = sumText(sumDate); }
@@ -408,7 +415,7 @@ function initMeter(){
       row.dataset.editing = "1"; row.querySelectorAll("input:disabled").forEach(i => i.disabled = false);
       b.parentElement.textContent = "修改中：改完按下方儲存"; row.querySelector("[data-cur]")?.focus(); return; }
     if (b.id === "mtShowUnpaid"){ $("mtHist").scrollIntoView({ behavior: "smooth" }); return; }
-    if (b.dataset.copy === "sum"){ copyText(sumText(sumDate), b); return; }
+    if (b.dataset.copy === "sum"){ const sel = view.querySelector("[data-sumdate]"); copyText(sumText(sel ? sel.value : sumDate), b); return; }
     if (b.dataset.copy){ copyText(b.dataset.copy === "all" ? lastSaved.map(msg).join("\n\n") : msg(reads.find(r => r.id === b.dataset.copy) || lastSaved.find(r => r.id === b.dataset.copy)), b); return; }
     if (b.dataset.medit){   // 修改已儲存的抄表（日期、度數、電價打錯時）
       const r = reads.find(x => x.id === b.dataset.medit); if (!r) return;
@@ -424,7 +431,7 @@ function initMeter(){
       const vals = () => { const g = a => { const o = {}; ed.querySelectorAll(`[${a}]`).forEach(i => o[i.getAttribute(a)] = num(i.value)); return o; };
         return { date: ed.querySelector('[data-e="date"]').value, prev: g("data-ep"), cur: g("data-ec"), rate: num(ed.querySelector('[data-e="rate"]').value) ?? 0 }; };
       const upd = () => { const v = vals(), c = calc(r.mode, v.prev, v.cur, v.rate), el = ed.querySelector(".mt-heres");
-        el.className = "mt-heres" + (c && c.err ? " bad" : ""); el.textContent = !c ? "請填上次與本次度數" : c.err ? c.err : `${fmtN(c.kwh)} 度 × ${v.rate} = ${money(c.amount)}`; };
+        el.className = "mt-heres" + (c && c.err ? " bad" : ""); el.textContent = !c ? "請填上次與本次度數" : c.err ? c.err : r.settle === "owner" ? `${fmtN(c.kwh)} 度（房東自行結算）` : `${fmtN(c.kwh)} 度 × ${v.rate} = ${money(c.amount)}`; };
       ed.addEventListener("input", upd); upd(); return;
     }
     if (b.dataset.meditcancel !== undefined){ draw(); return; }
@@ -436,7 +443,7 @@ function initMeter(){
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)){ toast("請選擇抄表日期"); return; }
       if (!c || c.err){ toast(c && c.err ? c.err : "請填上次與本次度數"); return; }
       b.disabled = true;
-      try{ await window.__fb.setDoc("meterReads/" + r.id, { date, prev, cur, rate, kwh: c.kwh, amount: c.amount, updatedAt: new Date().toISOString() }, true); toast("已修改這筆抄表"); const i = reads.findIndex(x => x.id === r.id); if (i >= 0) reads[i] = { ...reads[i], date, prev, cur, rate, kwh: c.kwh, amount: c.amount }; draw(); }
+      try{ await window.__fb.setDoc("meterReads/" + r.id, { date, prev, cur, rate, kwh: c.kwh, amount: r.settle === "owner" ? 0 : c.amount, updatedAt: new Date().toISOString() }, true); toast("已修改這筆抄表"); const i = reads.findIndex(x => x.id === r.id); if (i >= 0) reads[i] = { ...reads[i], date, prev, cur, rate, kwh: c.kwh, amount: r.settle === "owner" ? 0 : c.amount }; draw(); }
       catch(_){ toast("修改失敗，請再試一次"); b.disabled = false; }
       return;
     }
@@ -449,34 +456,40 @@ function initMeter(){
     const sec = btn.closest(".mt-prop"), pe = sec.querySelector("[data-perr]");
     const err = m => { pe.textContent = m; pe.hidden = !m; };
     const date = $("mtDate").value || today(), list = [];
-    let bad = 0, noAvg = 0, noMonth = 0; const bills = {};
+    let bad = 0, noAvg = 0, noMonth = 0; const bills = {}, warn = [];
     sec.querySelectorAll(".mt-row[data-uid]").forEach(row => {
       if (row.dataset.rid && !row.dataset.editing) return;   // 這天已抄、沒按修改的不重複存
       const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (!r) return;
       if (r.err){ bad++; return; }
-      if (v.avg && !(v.rate > 0)){ noAvg++; return; }
-      if (v.avg && !v.bill.month){ noMonth++; return; }
+      if (!v.own && v.avg && !(v.rate > 0)){ noAvg++; return; }
+      if (!v.own && v.avg && !v.bill.month){ noMonth++; return; }
       if (v.avg) bills[row.dataset.prop] = { month: v.bill.month, to: v.bill.to || "", rate: v.rate };
       const u = units.find(x => x.id === row.dataset.uid);
       list.push({ _rid: row.dataset.rid || "", unitId: u.id, property: u.property, room: u.room, tenant: u.tenant ? u.tenant + (u.honor || "") : "", date, mode: v.mode,
-        prev: v.prev, cur: v.cur, kwh: r.kwh, rate: v.rate, rateType: v.avg ? "avg" : "fixed", ...(v.avg ? { billMonth: v.bill.month, billTo: v.bill.to || "" } : {}), amount: r.amount, paid: false, shareTenant: !!u.tenant, createdAt: new Date().toISOString() });
+        prev: v.prev, cur: v.cur, kwh: r.kwh, rate: v.rate, rateType: v.avg ? "avg" : "fixed", ...(v.avg ? { billMonth: v.bill.month, billTo: v.bill.to || "" } : {}), amount: v.own ? 0 : r.amount, settle: v.own ? "owner" : "", paid: false, shareTenant: !!u.tenant, createdAt: new Date().toISOString() });
+      if (!v.own){ const pk = (unitReads(u).find(x => String(x.date) < date && x.settle !== "owner") || {}).kwh;   // 用電異常提醒
+        if (r.kwh === 0) warn.push(`${u.room}：0 度`); else if (pk > 0 && r.kwh > pk * 2) warn.push(`${u.room}：${fmtN(r.kwh)} 度（上次 ${fmtN(pk)} 度）`); }
     });
     if (noAvg) return err(`有 ${noAvg} 間是依台電平均電價計算，請先在上方填本期平均每度電價。`);
     if (noMonth) return err(`有 ${noMonth} 間是依台電平均電價計算，請在上方填台電帳單月份。`);
     if (bad) return err(`有 ${bad} 間的度數有問題（紅字），請修正後再儲存。`);
     if (!list.length) return err("這個物件還沒有輸入任何一間的本次度數。");
+    const wkey = warn.join("|");
+    if (warn.length && btn.dataset.warned !== wkey){ btn.dataset.warned = wkey; btn.textContent = "確認無誤，仍要儲存";
+      return err(`請確認度數：${warn.join("、")}。0 度或比上次多兩倍以上，可能抄錯；若是房東自行結算，請勾選該房的「房東自行與房客結算」。確認沒問題再按一次儲存。`); }
+    delete btn.dataset.warned;
     err(""); btn.disabled = true; btn.textContent = "儲存中…";
     try{
       lastSaved = [];
       for (const x of list){ const { _rid, ...d } = x;
         if (_rid){ const old = reads.find(r => r.id === _rid) || {};
-          const upd = { prev: d.prev, cur: d.cur, kwh: d.kwh, rate: d.rate, amount: d.amount, updatedAt: new Date().toISOString() };
+          const upd = { prev: d.prev, cur: d.cur, kwh: d.kwh, rate: d.rate, amount: d.amount, settle: d.settle, updatedAt: new Date().toISOString() };
           await window.__fb.setDoc("meterReads/" + _rid, upd, true); lastSaved.push({ ...old, ...upd, id: _rid }); unlockedRows.delete(_rid); }
         else { const id = await window.__fb.addDoc("meterReads", d); lastSaved.push({ id, ...d }); } }
       if (Object.keys(bills).length) window.__fb.setDoc("settings/meter", { bills }, true).catch(() => {});
       toast(`已儲存 ${list.length} 間的抄表`);
       lastProp = prop; sec.querySelectorAll(".mt-row[data-uid] [data-cur], .mt-row[data-uid] [data-prev]").forEach(i => i.value = "");
-      view.dataset.date = date; draw(); showDone();
+      view.dataset.date = date; sumDate = date; draw(); showDone();
     }catch(_){ err("儲存失敗，請再試一次。"); btn.disabled = false; btn.textContent = `儲存「${shortProp(prop)}」的抄表`; }
   }
   const msg = r => {
@@ -490,7 +503,7 @@ function initMeter(){
 抄表日期：${zhDate(r.date)}
 ${line}
 ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)} 帳單${r.billTo ? `（計費至 ${zhDate(r.billTo)}）` : ""}平均每度 ${r.rate} 元
-` : ""}用電 ${fmtN(r.kwh)} 度 × ${r.rateType === "avg" ? "台電平均每度" : "每度"} ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元`;
+` : ""}${r.settle === "owner" ? `用電 ${fmtN(r.kwh)} 度（房東自行結算）` : `用電 ${fmtN(r.kwh)} 度 × ${r.rateType === "avg" ? "台電平均每度" : "每度"} ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元`}`;
   };
   async function copyText(t, b){
     let ok = false; try{ await navigator.clipboard.writeText(t); ok = true; }catch(_){}
@@ -524,7 +537,7 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
         const pc = r.mode === "split"
           ? `110V 上次 ${fmtN((r.prev || {}).r110)} 度 → 本次 ${fmtN((r.cur || {}).r110)} 度\n220V 上次 ${fmtN((r.prev || {}).r220)} 度 → 本次 ${fmtN((r.cur || {}).r220)} 度`
           : `上次 ${fmtN((r.prev || {}).r)} 度 → 本次 ${fmtN((r.cur || {}).r)} 度`;
-        out += `\n\n${r.room}${r.tenant ? " " + r.tenant : ""}${r.paid ? "（已收）" : ""}\n${pc}\n用電 ${fmtN(r.kwh)} 度 × 每度 ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元`;
+        out += `\n\n${r.room}${r.tenant ? " " + r.tenant : ""}${r.paid ? "（已收）" : ""}\n${pc}\n${r.settle === "owner" ? `用電 ${fmtN(r.kwh)} 度（房東自行結算）` : `用電 ${fmtN(r.kwh)} 度 × 每度 ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元`}`;
         kwh += r.kwh || 0; });
       tot += sub;
     });
@@ -536,8 +549,8 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     const sp = sumP(), shownUnits = new Set(units.filter(u => !sp || u.property === sp).map(u => u.id));
     const dates = [...new Set(reads.filter(r => shownUnits.has(r.unitId)).map(r => r.date))].filter(Boolean).sort().reverse();
     if (!rp.length) return "";
-    if (!dates.includes(sumDate)) sumDate = dates[0] || "";
-    return `<div class="mt-sum"><div class="mt-sum-h"><b>電費總表</b><label>物件 <select data-sumprop><option value="">全部物件</option>${rp.map(p => `<option value="${E(p)}" ${p === sp ? "selected" : ""}>${E(shortProp(p))}</option>`).join("")}</select></label><label>抄表日期 <select data-sumdate>${dates.map(d => `<option value="${E(d)}" ${d === sumDate ? "selected" : ""}>${E(zhDate(d))}</option>`).join("")}</select></label><button type="button" class="primary" data-copy="sum">複製總表</button></div><pre>${E(sumText(sumDate) || "這個物件還沒有抄表紀錄。")}</pre></div>`;
+    const sd = dates.includes(sumDate) ? sumDate : (dates[0] || "");   // 想看的日期還沒有資料時先顯示最近一次，但不覆蓋選擇
+    return `<div class="mt-sum"><div class="mt-sum-h"><b>電費總表</b><label>物件 <select data-sumprop><option value="">全部物件</option>${rp.map(p => `<option value="${E(p)}" ${p === sp ? "selected" : ""}>${E(shortProp(p))}</option>`).join("")}</select></label><label>抄表日期 <select data-sumdate>${dates.map(d => `<option value="${E(d)}" ${d === sd ? "selected" : ""}>${E(zhDate(d))}</option>`).join("")}</select></label><button type="button" class="primary" data-copy="sum">複製總表</button></div><pre>${E(sumText(sd) || "這個物件還沒有抄表紀錄。")}</pre></div>`;
   }
   function histHTML(){
     const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
@@ -545,8 +558,8 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     if (!l.length) return `<h3>抄表紀錄</h3><p class="hint">還沒有抄表紀錄。</p>`;
     return `<h3>抄表紀錄</h3>` + sumBox() + l.map(r => `<div class="mt-hrow${r.paid ? " paid" : ""}">
       <span class="mt-hd">${E(zhDate(r.date))}</span><b>${E(shortProp(r.property))} ${E(r.room)}</b><span>${E(r.tenant || "")}</span>
-      <span class="mt-hk">${fmtN(r.kwh)} 度・${money(r.amount)}${r.rateType === "avg" && r.billMonth ? `<small>（${E(ymZhM(r.billMonth))}帳單均價 ${E(r.rate)}）</small>` : ""}</span>
-      <label class="mt-paid"><input type="checkbox" data-paid="${E(r.id)}" ${r.paid ? "checked" : ""}> 已收款</label>
+      <span class="mt-hk">${r.settle === "owner" ? `${fmtN(r.kwh)} 度・<small>房東自行結算</small>` : `${fmtN(r.kwh)} 度・${money(r.amount)}`}${r.settle !== "owner" && r.rateType === "avg" && r.billMonth ? `<small>（${E(ymZhM(r.billMonth))}帳單均價 ${E(r.rate)}）</small>` : ""}</span>
+      ${r.settle === "owner" ? `<span class="mt-paid"></span>` : `<label class="mt-paid"><input type="checkbox" data-paid="${E(r.id)}" ${r.paid ? "checked" : ""}> 已收款</label>`}
       <span class="mt-ha"><button type="button" data-medit="${E(r.id)}">修改</button><button type="button" data-copy="${E(r.id)}">複製通知</button><button type="button" class="danger" data-mdel="${E(r.id)}">刪除</button></span>
     </div>`).join("");
   }
