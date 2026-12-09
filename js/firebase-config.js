@@ -6,7 +6,7 @@ const OWN = {
   name: "套房管理系統",
   admins: ["raywu02070209@gmail.com"],
   notifyKey: "rent-chengrui-notify",
-  vapidKey: "",   // Firebase 控制台 → 專案設定 → Cloud Messaging → 網路推播憑證
+  vapidKey: "BM43I-Z_U_7VXAztgOgRNQQs9fbBwBw3ktyZTzMz2NnE0auz6jjHfj9izJ-W2T8oc59cM3QqxmJaB9A7vu82WvY",   // Firebase 控制台 → 專案設定 → Cloud Messaging → 網路推播憑證
   firebase: {
     apiKey: "AIzaSyAOf8DUJdlElHgcZtk7GEazAOeDQycOrFU",
     authDomain: "rent-chengrui.firebaseapp.com",
