@@ -59,7 +59,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261209l">
+<link rel="stylesheet" href="css/roles.css?v=20261209m">
 <title>【示範】套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -230,6 +230,15 @@ tbody tr:last-child td{border-bottom:none}
 .expiring .ex-n{font-size:12.5px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb, currentColor 14%, transparent)}
 .expiring .ex-u{flex:1 1 16em}
 .expiring b{font-weight:700}
+.att-list{display:flex;flex-direction:column;gap:6px}
+.att{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--sunk)}
+.att img,.att .att-ic{width:44px;height:44px;border-radius:6px;object-fit:cover;flex:none}
+.att .att-ic{display:flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent);font:700 11px var(--f-num)}
+.att a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.att small{color:var(--muted);flex:none}
+.att button{flex:none;font-size:13px;padding:4px 10px}
+.att-add{display:inline-flex;align-self:flex-start;cursor:pointer;padding:8px 14px;border:1px dashed var(--accent);border-radius:10px;color:var(--accent);font-weight:600;margin-top:4px}
+.att-n{display:inline-block;margin-left:8px;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);vertical-align:2px}
 @media (max-width:480px){.lease{grid-template-columns:1fr}}
 .s-todo{background:var(--bad-soft);color:var(--bad)}
 .s-doing{background:var(--warn-soft);color:var(--warn)}
@@ -766,6 +775,12 @@ fieldset.grp .full{grid-column:1/-1}
         <select id="status"><option value="todo">待處理</option><option value="doing">處理中</option><option value="done">已完成</option></select></label>
       <label class="field"><span>完成日期</span><input type="date" id="doneDate"></label>
       <label class="field full"><span>備註</span><input id="note" placeholder="選填"></label>
+      <label class="field full"><span>處理方式</span><textarea id="handling" placeholder="例：請廠商到府檢修，更換壓縮機；保固 1 年"></textarea></label>
+      <div class="field full"><span>附件（報價單、收據、照片等）</span>
+        <div class="att-list" id="attList"></div>
+        <label class="att-add"><input type="file" id="attIn" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx" hidden>＋ 加入附件</label>
+        <small class="hint" id="attMsg">可以放照片、PDF、Word、Excel，每個檔案 20MB 以內。</small>
+      </div>
     </div>
     <p class="err" id="formErr" hidden></p>
     <div class="bar">
@@ -1179,7 +1194,7 @@ function render(){
       <td><span class="chip t-${esc(r.type)}">${TYPE[r.type]||""}</span></td>
       <td class="where">${esc(r.property)}<small>${esc(r.room)}</small></td>
       <td>${esc(who(r.tenant,r.honor))}</td>
-      <td><span class="title">${esc(r.title)}</span>${leaseLine(r)}${r.detail||r.vendor?`<span class="detail">${esc([r.vendor,r.detail].filter(Boolean).join("・"))}</span>`:""}</td>
+      <td><span class="title">${esc(r.title)}</span>${(r.files||[]).length?`<span class="att-n">附件 ${r.files.length}</span>`:""}${leaseLine(r)}${r.detail||r.vendor?`<span class="detail">${esc([r.vendor,r.detail].filter(Boolean).join("・"))}</span>`:""}</td>
       <td class="num">${r.amount?money(r.amount):"—"}</td>
       <td>${BEARER[r.bearer]||"—"}</td>
       <td class="b-${esc(r.billing||"none")}">${BILL[r.billing]||"—"}</td>
@@ -1188,7 +1203,7 @@ function render(){
   $("cards").innerHTML = list.map(r=>`
     <button type="button" class="card" data-id="${esc(r.id)}">
       <div class="top"><span class="chip t-${esc(r.type)}">${TYPE[r.type]||""}</span><span class="chip s-${esc(r.status)}">${STATUS[r.status]||""}</span><span class="date">${esc(r.date)}</span></div>
-      <span class="title">${esc(r.title)}</span>${leaseLine(r)}
+      <span class="title">${esc(r.title)}</span>${(r.files||[]).length?`<span class="att-n">附件 ${r.files.length}</span>`:""}${leaseLine(r)}
       <div class="meta"><span>${esc([r.property,r.room,who(r.tenant,r.honor)].filter(Boolean).join("・"))}</span>${r.amount?`<span class="num">${money(r.amount)}</span>`:""}</div>
       ${r.billing && r.billing!=="none" ? `<div class="meta"><span class="b-${esc(r.billing)}">${BILL[r.billing]}</span><span>${BEARER[r.bearer]||""}負擔</span></div>`:""}
       ${dueHtml(r)}
@@ -1408,7 +1423,7 @@ function syncHint(){
 }
 $("unitPick").addEventListener("change", applyUnit);
 
-const F = ["date","due","property","room","tenant","honor","phone","title","detail","vendor","amount","bearer","billing","status","doneDate","note","leaseStart","leaseEnd","rent","deposit","keyDeposit"];
+const F = ["date","due","property","room","tenant","honor","phone","title","detail","vendor","amount","bearer","billing","status","doneDate","note","handling","leaseStart","leaseEnd","rent","deposit","keyDeposit"];
 function leaseLine(r){
   if (!isLease(r.type)) return "";
   const parts = [];
@@ -1439,6 +1454,7 @@ function openForm(id){
   $("formTitle").textContent = editing ? "編輯紀錄" : "新增紀錄";
   document.querySelector(`input[name=type][value="${r.type||"assist"}"]`).checked = true;
   F.forEach(k => $(k).value = r[k] ?? "");
+  formFiles = JSON.parse(JSON.stringify(r.files || [])); newUploads = []; removedFiles = []; drawAtt(); $("attMsg").textContent = "可以放照片、PDF、Word、Excel，每個檔案 20MB 以內。";
   fillPropSel("propertySel","property"); setPropSel("propertySel","property", r.property||"");
   const mu = r.unitId && units.some(u=>u.id===r.unitId) ? r.unitId : (units.find(u=>unitKey(u.property,u.room)===unitKey(r.property,r.room)) || {}).id || "";
   $("unitPick").value = editing ? mu : "";
@@ -1449,7 +1465,43 @@ function openForm(id){
   $("scrim").hidden = false;
   setTimeout(()=>$("title").focus(), 30);
 }
-function closeForm(){ $("scrim").hidden = true; editing = null; }
+function closeForm(saved){
+  if (!saved && assets) newUploads.forEach(id => assets.delete(id).catch(()=>{}));   // 沒儲存就關掉：剛上傳的附件一併刪除
+  newUploads = []; $("scrim").hidden = true; editing = null; }
+// ---- 紀錄附件（報價單、收據、照片…） ----
+let formFiles = [], newUploads = [];
+const fmtSize = n => n >= 1048576 ? (n/1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n/1024)) + " KB";
+const isImg = f => /^image\//.test(f.type || "");
+function drawAtt(){
+  $("attList").innerHTML = formFiles.map((f,i) => `<div class="att">
+    ${isImg(f) ? `<img src="${esc(BL(f.id))}" alt="" loading="lazy">` : `<span class="att-ic">${esc((f.name.split(".").pop()||"檔").toUpperCase().slice(0,4))}</span>`}
+    <a href="${esc(BL(f.id))}" target="_blank" rel="noopener">${esc(f.name)}</a><small>${esc(fmtSize(f.size||0))}</small>
+    <button type="button" class="danger" data-attdel="${i}">移除</button></div>`).join("");
+}
+$("attIn").addEventListener("change", async e => {
+  const fs = [...e.target.files]; e.target.value = ""; if (!fs.length) return;
+  if (!assets){ $("attMsg").textContent = "目前無法上傳檔案，請稍後再試。"; return; }
+  let ok = 0, bad = 0;
+  for (const [i,f] of fs.entries()){
+    $("attMsg").textContent = `上傳中 ${i+1} / ${fs.length}…`;
+    try{
+      if (f.size > 20*1024*1024) throw {code:"too_large"};
+      const blob = isImg(f) ? await shrink(f) : f;
+      const res = await assets.upload(blob, {type: blob.type || f.type || "application/octet-stream"});
+      formFiles.push({id: res.id, name: f.name, type: blob.type || f.type || "", size: blob.size, date: today()}); newUploads.push(res.id); ok++;
+    }catch(err){ bad++; }
+    drawAtt();
+  }
+  $("attMsg").textContent = bad ? `已加入 ${ok} 個，${bad} 個失敗（檔案太大或網路問題）` : `已加入 ${ok} 個附件，記得按「儲存」`;
+});
+$("attList").addEventListener("click", e => {
+  const b = e.target.closest("[data-attdel]"); if (!b) return;
+  const [f] = formFiles.splice(+b.dataset.attdel, 1);
+  if (f && newUploads.includes(f.id) && assets){ assets.delete(f.id).catch(()=>{}); newUploads = newUploads.filter(x => x !== f.id); }
+  else if (f) removedFiles.push(f.id);
+  drawAtt();
+});
+let removedFiles = [];
 function renderDel(){
   $("delWrap").innerHTML = !editing ? "" : confirmDel
     ? `<button type="button" class="danger solid" id="delYes">確定刪除</button> <button type="button" id="delNo">保留</button>`
@@ -1459,7 +1511,7 @@ $("delWrap").addEventListener("click", async e => {
   if (e.target.id==="delBtn"){ confirmDel = true; renderDel(); }
   else if (e.target.id==="delNo"){ confirmDel = false; renderDel(); }
   else if (e.target.id==="delYes" && editing){
-    try { await col.doc(editing.id).delete(); closeForm(); toast("已刪除"); }
+    try { const fs = [...(editing.files||[]).map(f=>f.id), ...newUploads]; await col.doc(editing.id).delete(); newUploads = []; closeForm(true); if (assets) fs.forEach(id => assets.delete(id).catch(()=>{})); toast("已刪除"); }
     catch(err){ showErr(err); }
   }
 });
@@ -1483,6 +1535,8 @@ $("form").addEventListener("submit", async e => {
   if (!data.title || !data.property || !data.date){ $("formErr").textContent="請填寫登記日期、物件與事項。"; $("formErr").hidden=false; return; }
   if (data.status==="done" && !data.doneDate) data.doneDate = today();
   data.updatedAt = new Date().toISOString();
+  data.files = formFiles.map(f => ({id:f.id, name:f.name, type:f.type||"", size:f.size||0, date:f.date||today()}));
+  const saved = () => { if (assets) removedFiles.forEach(id => assets.delete(id).catch(()=>{})); removedFiles = []; newUploads = []; closeForm(true); };
   $("saveBtn").disabled = true;
   try{
     if (editing){ data.createdAt = editing.createdAt || data.updatedAt; if (editing.formKey) data.formKey = editing.formKey; if (editing.requestId) data.requestId = editing.requestId; await col.doc(editing.id).set(data); toast("已更新"); }
@@ -1496,13 +1550,13 @@ $("form").addEventListener("submit", async e => {
       catch(e){ toast("紀錄已儲存，但房號資料沒有更新"); }
     }
     try{ window.__afterRecordSave && window.__afterRecordSave(data); }catch(_){}
-    closeForm();
+    saved();
   }catch(err){
-    if (err && err.code==="unavailable"){ try{ await new Promise(r=>setTimeout(r,600+Math.random()*600)); editing?await col.doc(editing.id).set(data):await col.add(data); closeForm(); toast("已儲存"); }catch(e2){ showErr(e2);} }
+    if (err && err.code==="unavailable"){ try{ await new Promise(r=>setTimeout(r,600+Math.random()*600)); editing?await col.doc(editing.id).set(data):await col.add(data); saved(); toast("已儲存"); }catch(e2){ showErr(e2);} }
     else showErr(err);
   }finally{ $("saveBtn").disabled = false; }
 });
-$("cancelBtn").onclick = closeForm;
+$("cancelBtn").onclick = () => closeForm();
 $("scrim").addEventListener("click", e => { if (e.target.id==="scrim") closeForm(); });
 document.addEventListener("keydown", e => { if (e.key==="Escape" && !$("scrim").hidden) closeForm(); });
 $("addBtn").onclick = () => openForm();
@@ -3381,8 +3435,8 @@ $("moveExportBtn").onclick = e => exportMove(e.currentTarget);
 let downloads = null;
 $("exportBtn").onclick = async () => {
   if (!downloads) return;
-  const head = ["登記日期","期限","完成日期","類型","物件","房號","房客","電話","事項","說明","廠商/購買地點","金額","費用負擔","請款狀態","處理狀態","租期起日","租期迄日/退租日","月租金","押金","磁扣押金","備註"];
-  const rows = visible().map(r=>[r.date,r.due,r.doneDate,TYPE[r.type],r.property,r.room,who(r.tenant,r.honor),r.phone,r.title,r.detail,r.vendor,r.amount,BEARER[r.bearer],BILL[r.billing],STATUS[r.status],r.leaseStart,r.leaseEnd,r.rent||"",r.deposit||"",r.keyDeposit||"",r.note]);
+  const head = ["登記日期","期限","完成日期","類型","物件","房號","房客","電話","事項","說明","廠商/購買地點","金額","費用負擔","請款狀態","處理狀態","租期起日","租期迄日/退租日","月租金","押金","磁扣押金","備註","處理方式","附件數"];
+  const rows = visible().map(r=>[r.date,r.due,r.doneDate,TYPE[r.type],r.property,r.room,who(r.tenant,r.honor),r.phone,r.title,r.detail,r.vendor,r.amount,BEARER[r.bearer],BILL[r.billing],STATUS[r.status],r.leaseStart,r.leaseEnd,r.rent||"",r.deposit||"",r.keyDeposit||"",r.note,r.handling||"",(r.files||[]).length||""]);
   const csv = "﻿" + [head,...rows].map(a=>a.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");
   try{ await downloads.save({filename:`套房管理紀錄_${today()}.csv`, data: new Blob([csv],{type:"text/csv"})}); }
   catch(e){ toast("沒有下載檔案"); }
@@ -3446,9 +3500,9 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261209l"></script>
+<script src="js/roles.js?v=20261209m"></script>
 <script type="module">
-import "./js/demo/fb-demo.js?v=20261209l";
+import "./js/demo/fb-demo.js?v=20261209m";
 document.getElementById("authLoading").hidden = true;
 </script>
 </body>

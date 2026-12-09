@@ -103,7 +103,9 @@ function roleDb(role, acc){
 
 // ---------- 檔案（照片、簽名、印章、合約 PDF） ----------
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
+const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "application/pdf": "pdf",
+  "application/msword": "doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.ms-excel": "xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx" };
 let uploadDir = "files";
 async function upload(blob, opts){
   const type = (opts && opts.type) || blob.type || "application/octet-stream";
