@@ -59,7 +59,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261209m">
+<link rel="stylesheet" href="css/roles.css?v=20261209n">
 <title>【示範】套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -1137,7 +1137,7 @@ function visible(){
     if (filter.status==="open" && r.status==="done") return false;
     if (filter.status && filter.status!=="open" && r.status!==filter.status) return false;
     if (filter.bill && r.billing!==filter.bill) return false;
-    if (q && ![r.tenant,r.title,r.detail,r.vendor,r.property,r.room,r.note,TYPE[r.type]].join(" ").toLowerCase().includes(q)) return false;
+    if (q && ![r.tenant,r.title,r.detail,r.vendor,r.property,r.room,r.note,r.handling,...(r.files||[]).map(f=>f.name),TYPE[r.type]].join(" ").toLowerCase().includes(q)) return false;
     return true;
   }).sort((a,b)=>{
     const rank = s => s==="todo"?0:s==="doing"?1:2;
@@ -3500,9 +3500,9 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261209m"></script>
+<script src="js/roles.js?v=20261209n"></script>
 <script type="module">
-import "./js/demo/fb-demo.js?v=20261209m";
+import "./js/demo/fb-demo.js?v=20261209n";
 document.getElementById("authLoading").hidden = true;
 </script>
 </body>
