@@ -460,7 +460,8 @@ function initMeter(){
       ? `110V：${fmtN(r.prev.r110)} → ${fmtN(r.cur.r110)}（${fmtN(r.cur.r110 - r.prev.r110)} 度）
 220V：${fmtN(r.prev.r220)} → ${fmtN(r.cur.r220)}（${fmtN(r.cur.r220 - r.prev.r220)} 度）`
       : `上次 ${fmtN(r.prev.r)} 度 → 本次 ${fmtN(r.cur.r)} 度`;
-    return `【電費通知】${shortProp(r.property)} ${r.room}${r.tenant ? " " + r.tenant : ""}
+    const mo = Number(String(r.date || "").split("-")[1]) || "";
+    return `【${mo ? mo + "月" : ""}電費通知】${shortProp(r.property)} ${r.room}${r.tenant ? " " + r.tenant : ""}
 抄表日期：${zhDate(r.date)}
 ${line}
 ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)} 帳單${r.billTo ? `（計費至 ${zhDate(r.billTo)}）` : ""}平均每度 ${r.rate} 元
