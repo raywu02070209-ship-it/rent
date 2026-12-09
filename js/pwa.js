@@ -62,8 +62,8 @@
     const more = "沒看到「加入主畫面」：點「檢視較多」，或拉到最下面點「編輯動作」把它加進來";
     if (isCriOS) return showPointer("tr", [`點右上角的 ${ICON_SHARE}`, "點「檢視較多」", add, done]);
     if (isPad) return showPointer("tr", [`點右上角的 ${ICON_SHARE}`, add, done], more);
-    if (iosVer >= 26) return showPointer("br", [`點右下角的 ${ICON_MORE}`, `點 ${ICON_SHARE}「分享」`, "往下滑，" + add, done],
-      `如果畫面下方直接有 ${ICON_SHARE}，點它也可以。` + more);
+    if (iosVer >= 26) return showPointer("bl", [`點下方網址列左邊的 ${ICON_MENU}（三條線）`, `點 ${ICON_SHARE}「分享」`, "往下滑，" + add, done],
+      `如果沒有三條線、右下角是 ${ICON_MORE}，就點 ${ICON_MORE}。` + more);
     showPointer("bc", [`點下面的 ${ICON_SHARE}`, "往下滑，" + add, done], more);
   }
   function guideAndroid(){

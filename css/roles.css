@@ -291,3 +291,5 @@ body.pw-has-sheet{padding-bottom:150px}
 .pw-bubble li{margin:2px 0}
 .pw-hint{margin:8px 0 0;font-size:13px;font-weight:400;line-height:1.5;opacity:.75}
 .pw-bubble small{text-align:center}
+.pw-bl .pw-bubble{bottom:calc(90px + env(safe-area-inset-bottom))}
+.pw-bl .pw-arrow{left:26%;bottom:calc(10px + env(safe-area-inset-bottom))}
