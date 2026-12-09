@@ -269,13 +269,21 @@ function initOwnerMeter(acc){
     if (view.hidden) return;
     const us = units.filter(u => ids.includes(u.id)).sort((a, b) => String(a.property).localeCompare(String(b.property)) || String(a.room).localeCompare(String(b.room), "zh-Hant", { numeric: true }));
     const byUnit = u => reads.filter(r => r.unitId === u.id).sort((a, b) => String(b.date + b.createdAt).localeCompare(String(a.date + a.createdAt)));
-    const withReads = us.filter(u => byUnit(u).length);
-    view.innerHTML = `<div class="mt-owner"><p class="hint">這裡是管理人每次抄電表的度數與電費（僅供閱覽）。</p>` + (withReads.length ? withReads.map(u => `<section class="mt-hist"><h3>${E(u.property)}　${E(u.room)}</h3>${byUnit(u).map(r => `<div class="mt-hrow mt-om">
+    const all = us.filter(u => byUnit(u).length);
+    const props = [...new Set(all.map(u => String(u.property || "未分類")))];
+    if (prop && !props.includes(prop)) prop = "";
+    const withReads = all.filter(u => !prop || String(u.property || "未分類") === prop);
+    const sel = props.length > 1 ? `<div class="mt-oprop">${["", ...props].map(p => `<button type="button" data-oprop="${E(p)}" class="${p === prop ? "on" : ""}">${p ? E(p) : "全部物件"}</button>`).join("")}</div>` : "";
+    const groups = [...new Set(withReads.map(u => String(u.property || "未分類")))];
+    view.innerHTML = `<div class="mt-owner"><p class="hint">這裡是管理人每次抄電表的度數與電費（僅供閱覽）。</p>${sel}` + (withReads.length ? groups.map(g => `<h2 class="mt-ogrp">${E(g)}</h2>` + withReads.filter(u => String(u.property || "未分類") === g).map(u => `<section class="mt-hist"><h3>${E(u.room)}</h3>${byUnit(u).map(r => `<div class="mt-hrow mt-om">
         <div class="mt-oh"><span>${E(zhDate(r.date))}</span>${r.tenant ? `<span>${E(r.tenant)}</span>` : ""}</div>
         <div class="mt-ol">${E(line(r))}</div>
-        <div><b class="mt-ok">${E(chargeTxt(r, money, fmtN))}</b></div></div>`).join("")}</section>`).join("")
+        <div><b class="mt-ok">${E(chargeTxt(r, money, fmtN))}</b></div></div>`).join("")}</section>`).join("")).join("")
       : `<section class="mt-hist"><p class="tp-hint">目前還沒有抄表紀錄。</p></section>`) + `</div>`;
   }
+  let prop = "";
+  try{ prop = localStorage.getItem("rl-oprop") || ""; }catch(_){}
+  view.addEventListener("click", e => { const b = e.target.closest("[data-oprop]"); if (!b) return; prop = b.dataset.oprop; try{ localStorage.setItem("rl-oprop", prop); }catch(_){} draw(); });
   const parts = [];
   for (let i = 0; i < ids.length; i += 30){
     const k = parts.length; parts.push([]);

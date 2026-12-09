@@ -242,3 +242,8 @@ body.role-owner .owners{display:none}
 .mt-unpaid button{margin-left:6px}
 .mt-sum-h [data-sumpaid]{margin-left:auto}
 .mt-sum-h [data-sumpaid]+button{margin-left:0}
+
+.mt-oprop{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.mt-oprop button{border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:999px;padding:6px 14px;font:inherit;font-size:.92em;cursor:pointer}
+.mt-oprop button.on{background:var(--accent,#2f6f5e);border-color:var(--accent,#2f6f5e);color:#fff}
+.mt-ogrp{font-size:1.05em;margin:18px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--line,#ddd)}
