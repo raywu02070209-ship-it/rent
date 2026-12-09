@@ -42,14 +42,22 @@
       ${isLine ? `<a class="pw-btn pw-primary" href="${E(externalUrl())}">用瀏覽器開啟</a>` :
         `<ol class="pw-steps"><li>點右上角的 ${ICON_MORE} 或 ${ICON_DOTS_V}</li><li>選「用瀏覽器開啟」或「在 ${isIOS ? "Safari" : "Chrome"} 中開啟」</li><li>開啟後再按一次「加到桌面」</li></ol>`}`);
   }
+  // iPhone／iPad：Apple 不讓網頁直接加到主畫面，改用箭頭直接指著要按的按鈕
+  const iosVer = +((ua.match(/Version\/(\d+)/) || [])[1] || 0);
+  const isCriOS = /CriOS|FxiOS|EdgiOS/.test(ua), isPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const pointer = document.createElement("div"); pointer.className = "pw-point"; pointer.hidden = true;
+  pointer.addEventListener("click", () => { pointer.hidden = true; });
   function guideIOS(){
-    openModal(`<h3>加到主畫面（iPhone／iPad）</h3>
-      <ol class="pw-steps">
-        <li>點 Safari 的「分享」按鈕 ${ICON_SHARE}<small>iPhone 在畫面最下面；iPad 在右上角。沒看到的話，先點網址列旁的 ${ICON_MORE}</small></li>
-        <li>往下滑，點「加入主畫面」${ICON_ADD}</li>
-        <li>右上角點「新增」，桌面就會出現「${E(appName())}」的圖示</li>
-      </ol>
-      <p class="pw-note">之後請從桌面圖示打開，才能收到通知。</p>`);
+    mount(); if (!pointer.isConnected) document.body.append(pointer);
+    hideSheet();
+    // 箭頭位置：iPad、iPhone 的 Chrome → 右上角；iOS 26 以後的 Safari → 右下角「⋯」；其他 Safari → 下方中間「分享」
+    const pos = isPad || isCriOS ? "tr" : iosVer >= 26 ? "br" : "bc";
+    const steps = pos === "br"
+      ? `點右下角 ${ICON_MORE} → ${ICON_SHARE}分享 →「加入主畫面」`
+      : `點${pos === "tr" ? "右上角" : "下面"}的 ${ICON_SHARE} → 選「加入主畫面」`;
+    pointer.className = "pw-point pw-" + pos;
+    pointer.innerHTML = `<div class="pw-bubble">${steps}<small>點畫面任何地方關閉</small></div><div class="pw-arrow">${pos === "tr" ? "↑" : "↓"}</div>`;
+    pointer.hidden = false;
   }
   function guideAndroid(){
     openModal(`<h3>加到主畫面（Android）</h3>

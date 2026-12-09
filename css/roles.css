@@ -271,3 +271,16 @@ body.pw-has-sheet{padding-bottom:150px}
 .pw-note{font-size:.88em;opacity:.8}
 .pw-close{display:block;width:100%;margin-top:14px;border:0;background:#2b5d52;color:#fff;border-radius:12px;padding:12px;font:inherit;font-weight:600;cursor:pointer}
 @media print{.pw-sheet,.pw-modal{display:none !important}}
+.pw-point{position:fixed;inset:0;z-index:9996;background:rgba(0,0,0,.35)}
+.pw-point[hidden]{display:none}
+.pw-bubble{position:absolute;left:16px;right:16px;margin:0 auto;max-width:360px;background:#fff;color:#1d2420;border-radius:16px;padding:14px 16px;font-size:17px;font-weight:600;line-height:1.6;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+.pw-bubble small{display:block;font-size:12px;font-weight:400;opacity:.6;margin-top:2px}
+.pw-arrow{position:absolute;font-size:76px;line-height:1;color:#fff;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.5);animation:pwBounce 1s ease-in-out infinite}
+.pw-bc .pw-bubble,.pw-br .pw-bubble{bottom:calc(90px + env(safe-area-inset-bottom))}
+.pw-bc .pw-arrow{left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom))}
+.pw-br .pw-arrow{right:18px;bottom:calc(10px + env(safe-area-inset-bottom))}
+.pw-tr .pw-bubble{top:calc(90px + env(safe-area-inset-top))}
+.pw-tr .pw-arrow{right:22px;top:calc(10px + env(safe-area-inset-top))}
+@keyframes pwBounce{0%,100%{margin-bottom:0;margin-top:0}50%{margin-bottom:-12px;margin-top:-12px}}
+.pw-bc .pw-arrow{animation-name:pwBounceC}
+@keyframes pwBounceC{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,12px)}}
