@@ -243,6 +243,7 @@ function initOwnerMeter(acc){
 /* ======================= 電表 ======================= */
 function initMeter(){
   let reads = [], meterCfg = { rate: 5 }, propFilter = "", lastSaved = [];
+  const unlockedRows = new Set();   // 已抄過、按了「修改」的紀錄
   const num = v => { const n = parseFloat(String(v ?? "").replace(/,/g, "")); return isFinite(n) ? n : null; };
   const fmtN = n => n == null ? "—" : (Math.round(n * 10) / 10).toLocaleString("zh-TW");
   // 分頁按鈕與頁面
@@ -268,8 +269,11 @@ function initMeter(){
     return { mode, rate, avg, fromContract: !!c, c };
   }
   const unitReads = u => reads.filter(r => r.unitId === u.id).sort((a, b) => String(b.date + b.createdAt).localeCompare(String(a.date + a.createdAt)));
+  const curDate = () => view.dataset.date || today();
+  // 選定抄表日期那天已存的紀錄（補登或回頭看某天時，直接帶入當天的度數）
+  const readOn = (u, d) => unitReads(u).find(r => r.date === d);
   function prevOf(u, mode){
-    const last = unitReads(u)[0];
+    const d = curDate(), last = unitReads(u).find(r => String(r.date) < d);   // 「上次」＝選定日期之前最近一次
     if (last) return { from: "上次抄表 " + last.date, v: last.cur || {} };
     const m = u.meter || {}, c = latestContract(u) || {};
     const v = mode === "split" ? { r110: num(m.start110 ?? c.elec110), r220: num(m.start220 ?? c.elec220) } : { r: num(m.start ?? c.elecStart) };
@@ -309,7 +313,7 @@ function initMeter(){
   function draw(){
     // 重畫前先記住已輸入的度數，畫完再填回去（資料更新時不會把正在輸入的數字清掉）
     const keepBill = view.dataset.reset ? [] : [...view.querySelectorAll(".mt-bill input")].map(i => [i.closest(".mt-bill").dataset.billp, [...i.attributes].find(a => a.name.startsWith("data-bill")).name, i.value]);
-    const keep = view.dataset.reset ? [] : [...view.querySelectorAll(".mt-row[data-uid] input")].filter(i => !i.hasAttribute("data-prev") || i.dataset.touched).map(i => [i.closest(".mt-row").dataset.uid, i.getAttribute("data-cur") ? "c" + i.dataset.cur : i.getAttribute("data-prev") ? "p" + i.dataset.prev : "rate", i.value, i === document.activeElement]);
+    const keep = view.dataset.reset ? [] : [...view.querySelectorAll(".mt-row[data-uid] input")].filter(i => (!i.hasAttribute("data-prev") || i.dataset.touched) && (!i.closest(".mt-row").dataset.rid || i.closest(".mt-row").dataset.editing)).map(i => [i.closest(".mt-row").dataset.uid, i.getAttribute("data-cur") ? "c" + i.dataset.cur : i.getAttribute("data-prev") ? "p" + i.dataset.prev : "rate", i.value, i === document.activeElement]);
     const ps = props(); if (propFilter && !ps.includes(propFilter)) propFilter = "";
     const shown = propFilter ? [propFilter] : ps;
     const unpaid = reads.filter(r => !r.paid && r.amount > 0);
@@ -340,19 +344,23 @@ function initMeter(){
     const { mode, rate, avg, fromContract } = setup(u);
     const tenant = (u.tenant ? `${E(u.tenant)}${E(u.honor || "")}` : "") + (window.__rented && !window.__rented(u) ? ` <span class="mt-vac">空房</span>` : (!u.tenant ? `<span class="mt-vac">出租中</span>` : ""));
     if (mode === "self") return `<div class="mt-row mt-self"><div class="mt-h"><b>${E(u.room)}</b>${tenant}</div><small>台電獨立電表，房客自行繳費，不需抄表</small></div>`;
-    const pv = prevOf(u, mode), keys = mode === "split" ? [["r110", "110V"], ["r220", "220V"]] : [["r", ""]];
+    const ex = readOn(u, curDate()), unlocked = ex && unlockedRows.has(ex.id);
+    const pv = ex ? { from: "這天已抄表", v: ex.prev || {} } : prevOf(u, mode);
+    const keys = ((ex ? ex.mode : mode) === "split") ? [["r110", "110V"], ["r220", "220V"]] : [["r", ""]];
+    const lock = ex && !unlocked ? " disabled" : "";
     const how = fromContract ? `<span class="mt-how">依合約：${avg ? "台電平均電價" : `每度 ${E(rate)} 元`}</span>`
       : `<label class="mt-how">系統沒有這間的合約，計費方式：<select data-price="${E(u.id)}"><option value="fixed" ${avg ? "" : "selected"}>每度固定</option><option value="avg" ${avg ? "selected" : ""}>台電平均電價</option></select></label>`;
-    return `<div class="mt-row" data-uid="${E(u.id)}" data-mode="${mode}" data-prop="${E(u.property)}"${avg ? ' data-avg="1"' : ""}>
+    return `<div class="mt-row${ex ? " mt-has" : ""}" data-uid="${E(u.id)}" data-mode="${ex ? ex.mode : mode}" data-prop="${E(u.property)}"${(ex ? ex.rateType === "avg" : avg) ? ' data-avg="1"' : ""}${ex ? ` data-rid="${E(ex.id)}"` : ""}${unlocked ? ' data-editing="1"' : ""}>
       <div class="mt-h"><b>${E(u.room)}</b>${tenant}<label class="mt-mode">電表：<select data-mmode="${E(u.id)}" aria-label="${E(u.room)} 電表型式"><option value="single" ${mode === "split" ? "" : "selected"}>單一電表</option><option value="split" ${mode === "split" ? "selected" : ""}>110V／220V 分開</option></select></label></div>
       ${keys.map(([k, lb]) => `<div class="mt-in">
         ${lb ? `<span class="mt-lb">${lb}</span>` : ""}
-        <label><small>上次</small><input data-prev="${k}" inputmode="decimal" value="${pv.v[k] ?? ""}" placeholder="上次度數"></label>
+        <label><small>上次</small><input data-prev="${k}" inputmode="decimal" value="${pv.v[k] ?? ""}" placeholder="上次度數"${lock}></label>
         <span class="mt-arrow">→</span>
-        <label><small>本次</small><input data-cur="${k}" inputmode="decimal" placeholder="輸入本次度數"></label>
+        <label><small>本次</small><input data-cur="${k}" inputmode="decimal" value="${ex ? E((ex.cur || {})[k] ?? "") : ""}" placeholder="輸入本次度數"${lock}></label>
       </div>`).join("")}
       ${how}
-      <div class="mt-res"><small>${E(pv.from || "沒有上次紀錄，請填上次度數")}</small>${avg ? `<span class="mt-rt">依上方台電帳單均價</span>` : `<span class="mt-rt">每度 <input data-rate inputmode="decimal" value="${E(rate)}"> 元</span>`}<b class="mt-amt"></b></div>
+      ${ex ? `<div class="mt-exist">${unlocked ? "修改中：改完按下方儲存" : `✓ ${E(zhDate(ex.date))} 已抄表，度數已帶入`}${unlocked ? "" : `<button type="button" data-unlock="${E(ex.id)}">修改</button>`}</div>` : ""}
+      <div class="mt-res"><small>${E(ex ? "" : (pv.from || "沒有上次紀錄，請填上次度數"))}</small>${(ex ? ex.rateType === "avg" : avg) ? `<span class="mt-rt">依上方台電帳單均價</span>` : `<span class="mt-rt">每度 <input data-rate inputmode="decimal" value="${E(ex ? ex.rate : rate)}"${lock}> 元</span>`}<b class="mt-amt"></b></div>
     </div>`;
   }
   function rowVals(row){
@@ -368,7 +376,7 @@ function initMeter(){
   function updSum(){
     view.querySelectorAll(".mt-prop[data-sec]").forEach(sec => {
       let n = 0, tot = 0;
-      sec.querySelectorAll(".mt-row[data-uid]").forEach(row => { const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (r && !r.err){ n++; tot += r.amount; } });
+      sec.querySelectorAll(".mt-row[data-uid]").forEach(row => { if (row.dataset.rid && !row.dataset.editing) return; const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (r && !r.err){ n++; tot += r.amount; } });
       const el = sec.querySelector("[data-psum]"); if (el) el.textContent = n ? `本次 ${n} 間，電費合計 ${money(tot)}` : "";
     });
   }
@@ -379,7 +387,7 @@ function initMeter(){
     const row = e.target.closest(".mt-row[data-uid]"); if (row) updRow(row); updSum(); });
   view.addEventListener("change", async e => {
     if (e.target.id === "mtProp"){ propFilter = e.target.value; view.dataset.date = $("mtDate").value; draw(); }
-    else if (e.target.id === "mtDate"){ view.dataset.date = e.target.value; }
+    else if (e.target.id === "mtDate"){ view.dataset.date = e.target.value; view.dataset.reset = "1"; unlockedRows.clear(); doneShown = false; lastSaved = []; draw(); }
     else if (e.target.id === "mtDefRate"){ const r = num(e.target.value); if (r != null){ await window.__fb.setDoc("settings/meter", { rate: r }, true); toast("已更新預設電費"); } }
     else if (e.target.dataset.mmode){ await window.__fb.setDoc("units/" + e.target.dataset.mmode, { meter: { modeSel: e.target.value } }, true); toast(e.target.value === "split" ? "已改為 110V／220V 分開抄" : "已改為單一電表"); }
     else if (e.target.dataset.sumprop !== undefined){ sumProp = e.target.value; const box = e.target.closest(".mt-sum"); box.outerHTML = sumBox(); }
@@ -390,6 +398,9 @@ function initMeter(){
   view.addEventListener("click", async e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.psave) return save(b, b.dataset.psave);
+    if (b.dataset.unlock){ unlockedRows.add(b.dataset.unlock); const row = b.closest(".mt-row");
+      row.dataset.editing = "1"; row.querySelectorAll("input:disabled").forEach(i => i.disabled = false);
+      b.parentElement.textContent = "修改中：改完按下方儲存"; row.querySelector("[data-cur]")?.focus(); return; }
     if (b.id === "mtShowUnpaid"){ $("mtHist").scrollIntoView({ behavior: "smooth" }); return; }
     if (b.dataset.copy === "sum"){ copyText(sumText(sumDate), b); return; }
     if (b.dataset.copy){ copyText(b.dataset.copy === "all" ? lastSaved.map(msg).join("\n\n") : msg(reads.find(r => r.id === b.dataset.copy) || lastSaved.find(r => r.id === b.dataset.copy)), b); return; }
@@ -434,13 +445,14 @@ function initMeter(){
     const date = $("mtDate").value || today(), list = [];
     let bad = 0, noAvg = 0, noMonth = 0; const bills = {};
     sec.querySelectorAll(".mt-row[data-uid]").forEach(row => {
+      if (row.dataset.rid && !row.dataset.editing) return;   // 這天已抄、沒按修改的不重複存
       const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (!r) return;
       if (r.err){ bad++; return; }
       if (v.avg && !(v.rate > 0)){ noAvg++; return; }
       if (v.avg && !v.bill.month){ noMonth++; return; }
       if (v.avg) bills[row.dataset.prop] = { month: v.bill.month, to: v.bill.to || "", rate: v.rate };
       const u = units.find(x => x.id === row.dataset.uid);
-      list.push({ unitId: u.id, property: u.property, room: u.room, tenant: u.tenant ? u.tenant + (u.honor || "") : "", date, mode: v.mode,
+      list.push({ _rid: row.dataset.rid || "", unitId: u.id, property: u.property, room: u.room, tenant: u.tenant ? u.tenant + (u.honor || "") : "", date, mode: v.mode,
         prev: v.prev, cur: v.cur, kwh: r.kwh, rate: v.rate, rateType: v.avg ? "avg" : "fixed", ...(v.avg ? { billMonth: v.bill.month, billTo: v.bill.to || "" } : {}), amount: r.amount, paid: false, shareTenant: !!u.tenant, createdAt: new Date().toISOString() });
     });
     if (noAvg) return err(`有 ${noAvg} 間是依台電平均電價計算，請先在上方填本期平均每度電價。`);
@@ -450,7 +462,11 @@ function initMeter(){
     err(""); btn.disabled = true; btn.textContent = "儲存中…";
     try{
       lastSaved = [];
-      for (const d of list){ const id = await window.__fb.addDoc("meterReads", d); lastSaved.push({ id, ...d }); }
+      for (const x of list){ const { _rid, ...d } = x;
+        if (_rid){ const old = reads.find(r => r.id === _rid) || {};
+          const upd = { prev: d.prev, cur: d.cur, kwh: d.kwh, rate: d.rate, amount: d.amount, updatedAt: new Date().toISOString() };
+          await window.__fb.setDoc("meterReads/" + _rid, upd, true); lastSaved.push({ ...old, ...upd, id: _rid }); unlockedRows.delete(_rid); }
+        else { const id = await window.__fb.addDoc("meterReads", d); lastSaved.push({ id, ...d }); } }
       if (Object.keys(bills).length) window.__fb.setDoc("settings/meter", { bills }, true).catch(() => {});
       toast(`已儲存 ${list.length} 間的抄表`);
       lastProp = prop; sec.querySelectorAll(".mt-row[data-uid] [data-cur], .mt-row[data-uid] [data-prev]").forEach(i => i.value = "");
