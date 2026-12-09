@@ -24,6 +24,7 @@ function doPost(e) {
     if (!C) return out_('denied');
     if (d.kind === 'reqStatus') return out_(pushReqStatus_(C, d));
     if (d.kind === 'bill') return out_(pushBills_(C, d));
+    if (d.kind === 'pushTenant') return json_(pushTenant_(C, d));
     // 房客端送來的：寄信（pay 不寄）＋推播給管理員
     if (d.email !== false && d.kind !== 'pay') {
       MailApp.sendEmail({
@@ -43,6 +44,7 @@ function doPost(e) {
   }
 }
 function out_(t) { return ContentService.createTextOutput(String(t)); }
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 // ---------- Firestore（用承睿帳號的權限讀寫） ----------
 function fsUrl_(C, path) { return 'https://firestore.googleapis.com/v1/projects/' + C.project + '/databases/(default)/documents/' + path; }
@@ -144,6 +146,22 @@ function pushBills_(C, d) {
     fsPatch_(C, 'meterReads/' + id, { pushedAt: new Date().toISOString() });
   });
   return 'sent ' + n;
+}
+
+// 管理員手動推播給指定房號的房客（租金提醒、電費帳單再通知）：items = [{ unitId, title, body, tag }]
+function pushTenant_(C, d) {
+  if (!isAdmin_(C, d)) return { ok: false, error: 'denied' };
+  const tenants = fsList_(C, 'access').filter(a => a.role === 'tenant');
+  const tokens = fsList_(C, 'pushTokens');
+  const res = {};
+  (d.items || []).slice(0, 100).forEach(it => {
+    const uid = String(it.unitId || '');
+    const emails = tenants.filter(a => ((a._fields.unitIds || {}).arrayValue || {}).values && a._fields.unitIds.arrayValue.values.some(v => v.stringValue === uid)).map(a => a._id.toLowerCase());
+    const has = tokens.filter(t => emails.indexOf(String(t.email || '').toLowerCase()) >= 0).length;
+    const n = has ? pushTo_(C, emails, { title: String(it.title || C.name).slice(0, 80), body: String(it.body || '').slice(0, 200), url: C.site, tag: String(it.tag || '') }) : 0;
+    res[uid] = { tenants: emails.length, devices: has, sent: n };
+  });
+  return { ok: true, result: res };
 }
 
 function testMail() {
