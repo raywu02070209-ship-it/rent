@@ -495,9 +495,14 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     let out = `【${mo ? mo + "月" : ""}電費總表】\n抄表日期：${zhDate(date)}`, tot = 0, kwh = 0;
     Object.keys(byP).sort().forEach(p => {
       const rs = sortUnits(byP[p].map(r => ({ ...r }))), sub = rs.reduce((a, r) => a + (r.amount || 0), 0);
-      out += `\n\n${shortProp(p)}`;
-      rs.forEach(r => { out += `\n${r.room}${r.tenant ? " " + r.tenant : ""}：${fmtN(r.kwh)} 度 × ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元${r.paid ? "（已收）" : ""}`; kwh += r.kwh || 0; });
-      if (Object.keys(byP).length > 1) out += `\n小計 ${rs.length} 間，${money(sub).replace("$", "")} 元`;
+      out += `\n\n＝ ${shortProp(p)} ＝`;
+      rs.forEach(r => {
+        const pc = r.mode === "split"
+          ? `110V 上次 ${fmtN((r.prev || {}).r110)} 度 → 本次 ${fmtN((r.cur || {}).r110)} 度\n220V 上次 ${fmtN((r.prev || {}).r220)} 度 → 本次 ${fmtN((r.cur || {}).r220)} 度`
+          : `上次 ${fmtN((r.prev || {}).r)} 度 → 本次 ${fmtN((r.cur || {}).r)} 度`;
+        out += `\n\n${r.room}${r.tenant ? " " + r.tenant : ""}${r.paid ? "（已收）" : ""}\n${pc}\n用電 ${fmtN(r.kwh)} 度 × 每度 ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元`;
+        kwh += r.kwh || 0; });
+      if (Object.keys(byP).length > 1) out += `\n\n小計 ${rs.length} 間，${money(sub).replace("$", "")} 元`;
       tot += sub;
     });
     out += `\n\n合計 ${l.length} 間，用電 ${fmtN(kwh)} 度，電費 ${money(tot).replace("$", "")} 元`;

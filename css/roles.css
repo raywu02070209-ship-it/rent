@@ -165,9 +165,9 @@ body.role-owner .owners{display:none}
 .mt-heres{flex:1 0 100%;font-weight:600}
 .mt-heres.bad{color:#b42318}
 .mt-mode select{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line,#ccc);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#111)}
-.mt-sum{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px;margin:4px 0 12px;background:var(--bg-soft,#f6faf8)}
+.mt-sum{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px;margin:4px 0 12px;background:var(--sunk,#f3f4f1);color:var(--fg,#1d2420)}
 .mt-sum-h{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .mt-sum-h label{font-size:13px;display:flex;align-items:center;gap:6px}
 .mt-sum-h select{font:inherit;padding:4px 8px;border:1px solid var(--line,#ccc);border-radius:8px;background:var(--surface,#fff);color:inherit}
 .mt-sum-h button{margin-left:auto}
-.mt-sum pre{white-space:pre-wrap;margin:8px 0 0;font:inherit;font-size:14px;line-height:1.6}
+.mt-sum pre{white-space:pre-wrap;margin:8px 0 0;font:inherit;font-size:14px;line-height:1.6;color:var(--fg,#1d2420);max-height:420px;overflow:auto}
