@@ -52,8 +52,8 @@
     hideSheet();
     // 箭頭位置：iPad、iPhone 的 Chrome → 右上角；iOS 26 以後的 Safari → 右下角「⋯」；其他 Safari → 下方中間「分享」
     const pos = isPad || isCriOS ? "tr" : iosVer >= 26 ? "br" : "bc";
-    const steps = pos === "br"
-      ? `點右下角 ${ICON_MORE} → ${ICON_SHARE}分享 →「加入主畫面」`
+    const steps = isCriOS ? `點右上角的 ${ICON_SHARE} →「檢視較多」→「加入主畫面」`   // iPhone 的 Chrome 要先點「檢視較多」
+      : pos === "br" ? `點右下角 ${ICON_MORE} → ${ICON_SHARE}分享 →「加入主畫面」`
       : `點${pos === "tr" ? "右上角" : "下面"}的 ${ICON_SHARE} → 選「加入主畫面」`;
     pointer.className = "pw-point pw-" + pos;
     pointer.innerHTML = `<div class="pw-bubble">${steps}<small>點畫面任何地方關閉</small></div><div class="pw-arrow">${pos === "tr" ? "↑" : "↓"}</div>`;
