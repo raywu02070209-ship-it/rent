@@ -179,3 +179,14 @@ body.role-owner .owners{display:none}
 .mt-ownck input{width:18px;height:18px}
 .mt-row.mt-own .mt-amt{color:var(--muted,#666)}
 .mt-row.mt-own .mt-rt{opacity:.45}
+.tp-pay{display:flex;flex-direction:column;gap:10px;margin-top:6px;padding:12px;border:1px solid var(--line,#ddd);border-radius:12px;background:var(--sunk,#f3f4f1)}
+.tp-pay-ck{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+.tp-pay-ck input{width:20px;height:20px}
+.tp-pay-up{align-self:flex-start;padding:10px 14px;border:1px dashed var(--accent,#2b5d52);border-radius:10px;color:var(--accent,#2b5d52);font-weight:700;cursor:pointer}
+.tp-pay-files{display:flex;flex-wrap:wrap;gap:6px}
+.tp-pay-files span{font-size:13px;padding:4px 8px;border-radius:8px;background:var(--surface,#fff);border:1px solid var(--line,#ddd)}
+.tp-pay-files button{border:0;background:none;color:var(--bad,#b03a2e);cursor:pointer;font:inherit}
+.tp-pay input:not([type]){font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line,#ccc);border-radius:10px;background:var(--surface,#fff);color:inherit}
+.mt-proof{flex-basis:100%;font-size:13px;color:var(--ok,#2f7a45)}
+.mt-proof a{color:inherit;font-weight:700;margin:0 2px}
+.mt-proof small{margin-left:8px;color:var(--muted,#777)}

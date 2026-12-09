@@ -149,13 +149,53 @@ function initTenant(acc){
       ? `110V ${fmtN(r.prev && r.prev.r110)} → ${fmtN(r.cur && r.cur.r110)}・220V ${fmtN(r.prev && r.prev.r220)} → ${fmtN(r.cur && r.cur.r220)}`
       : `${fmtN(r.prev && r.prev.r)} → ${fmtN(r.cur && r.cur.r)}`;
     const parts = [];
+    let payOpen = "", payFiles = [], payBusy = false;   // 房客回報繳費：目前打開的那筆、選好的證明檔
+    const canPay = r => !r.paid && r.settle !== "owner" && r.amount > 0;
+    const payForm = r => `<div class="tp-pay">
+        <label class="tp-pay-ck"><input type="checkbox" id="tpPayOk"> 我已繳納這期電費 ${E(money(r.amount))}</label>
+        <label class="tp-pay-up"><input type="file" id="tpPayFile" accept="image/*,application/pdf" multiple hidden>＋ 上傳繳費證明（轉帳截圖、收據照片）</label>
+        <div class="tp-pay-files">${payFiles.map((f, i) => `<span>${E(f.name)} <button type="button" data-tpayrm="${i}" aria-label="移除">✕</button></span>`).join("")}</div>
+        <input id="tpPayNote" placeholder="備註（選填），例如：轉帳帳號後五碼 12345" maxlength="100">
+        <p class="err" id="tpPayErr" hidden></p>
+        <div class="tp-row"><button type="button" data-tpaycancel>取消</button><button type="button" class="tp-primary" data-tpaysend="${E(r.id)}">送出</button></div>
+      </div>`;
     const drawMeter = () => {
       const l = parts.flat().sort((a, b) => String(b.date + b.createdAt).localeCompare(String(a.date + a.createdAt))).slice(0, 24);
       const el = $("tpMeter"); el.hidden = false;
       el.innerHTML = `<h2>電費紀錄</h2>` + (l.length ? "" : `<p class="tp-hint">目前還沒有電費紀錄。管理人抄完電表後，度數和電費會出現在這裡。</p>`) + l.map(r => `<div class="tp-req">
         <div class="tp-req-h"><span class="tp-chip">${E(zhDate(r.date))}</span>${r.settle === "owner" ? "" : `<span class="tp-st ${r.paid ? "st-done" : "st-todo"}">${r.paid ? "已繳" : "待繳"}</span>`}</div>
-        <p>${ids.length > 1 ? E(r.room) + "　" : ""}${E(line(r))}</p><p><b>${E(chargeTxt(r, money, fmtN))}</b></p></div>`).join("");
+        <p>${ids.length > 1 ? E(r.room) + "　" : ""}${E(line(r))}</p><p><b>${E(chargeTxt(r, money, fmtN))}</b></p>
+        ${r.paid && r.paidBy === "tenant" ? `<small>已於 ${E(zhDate(r.paidDate || ""))} 回報繳費，附 ${(r.payProof || []).length} 份證明</small>` : ""}
+        ${canPay(r) ? (payOpen === r.id ? payForm(r) : `<div class="tp-row"><button type="button" class="tp-primary" data-tpay="${E(r.id)}">回報已繳費</button></div>`) : ""}</div>`).join("");
     };
+    $("tpMeter").addEventListener("click", async e => {
+      const b = e.target.closest("button"); if (!b || payBusy) return;
+      const note = $("tpPayNote") ? $("tpPayNote").value : "", ck = $("tpPayOk") ? $("tpPayOk").checked : false;
+      const keep = () => { if ($("tpPayNote")) $("tpPayNote").value = note; if ($("tpPayOk")) $("tpPayOk").checked = ck; };
+      if (b.dataset.tpay){ payOpen = b.dataset.tpay; payFiles = []; drawMeter(); return; }
+      if (b.dataset.tpaycancel !== undefined){ payOpen = ""; payFiles = []; drawMeter(); return; }
+      if (b.dataset.tpayrm){ payFiles.splice(+b.dataset.tpayrm, 1); drawMeter(); keep(); return; }
+      if (b.dataset.tpaysend){
+        const err = m => { $("tpPayErr").textContent = m; $("tpPayErr").hidden = !m; };
+        if (!ck) return err("請勾選「我已繳納這期電費」。");
+        if (!payFiles.length) return err("請上傳繳費證明（轉帳截圖或收據照片）。");
+        payBusy = true; b.disabled = true; b.textContent = "上傳中…";
+        try{
+          const proof = [];
+          for (const f of payFiles){ const blob = /^image\//.test(f.type) ? await shrink(f) : f;
+            proof.push({ id: (await window.__fb.upload(blob, { type: blob.type || f.type })).id, name: f.name, type: blob.type || f.type || "" }); }
+          await window.__fb.setDoc("meterReads/" + b.dataset.tpaysend, { paid: true, paidDate: new Date().toLocaleDateString("sv-SE"), paidBy: "tenant", payProof: proof, payNote: note.trim(), updatedAt: new Date().toISOString() }, true);
+          payOpen = ""; payFiles = []; payBusy = false; toast("已回報繳費，謝謝！"); drawMeter();
+        }catch(x){ payBusy = false; b.disabled = false; b.textContent = "送出";
+          err(x && /permission|權限/i.test(String(x.code || x.message)) ? "系統還在設定中，請稍後再試，或直接告訴管理人。" : "送出失敗，請檢查網路後再試一次。"); }
+      }
+    });
+    $("tpMeter").addEventListener("change", e => {
+      if (e.target.id !== "tpPayFile") return;
+      const note = $("tpPayNote").value, ck = $("tpPayOk").checked;
+      [...e.target.files].forEach(f => { if (payFiles.length < 5 && f.size < 10 * 1024 * 1024) payFiles.push(f); });
+      drawMeter(); $("tpPayNote").value = note; $("tpPayOk").checked = ck;
+    });
     for (let i = 0; i < ids.length; i += 30){ const k = parts.length; parts.push([]);
       window.__fb.watch("meterReads", l => { parts[k] = l; drawMeter(); }, [["unitId", "in", ids.slice(i, i + 30)], ["shareTenant", "==", true]]); }
     if (!ids.length) drawMeter();
@@ -560,6 +600,7 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
       <span class="mt-hd">${E(zhDate(r.date))}</span><b>${E(shortProp(r.property))} ${E(r.room)}</b><span>${E(r.tenant || "")}</span>
       <span class="mt-hk">${r.settle === "owner" ? `${fmtN(r.kwh)} 度・<small>房東自行結算</small>` : `${fmtN(r.kwh)} 度・${money(r.amount)}`}${r.settle !== "owner" && r.rateType === "avg" && r.billMonth ? `<small>（${E(ymZhM(r.billMonth))}帳單均價 ${E(r.rate)}）</small>` : ""}</span>
       ${r.settle === "owner" ? `<span class="mt-paid"></span>` : `<label class="mt-paid"><input type="checkbox" data-paid="${E(r.id)}" ${r.paid ? "checked" : ""}> 已收款</label>`}
+      ${(r.payProof || []).length ? `<span class="mt-proof">${r.paid ? "房客回報已繳" : "房客曾回報"}${r.paidDate ? "（" + E(r.paidDate.slice(5).replace("-", "/")) + "）" : ""}：${r.payProof.map((f, i) => `<a href="${E(f.id)}" target="_blank" rel="noopener">證明${r.payProof.length > 1 ? i + 1 : ""}</a>`).join("、")}${r.payNote ? `<small>${E(r.payNote)}</small>` : ""}</span>` : ""}
       <span class="mt-ha"><button type="button" data-medit="${E(r.id)}">修改</button><button type="button" data-copy="${E(r.id)}">複製通知</button><button type="button" class="danger" data-mdel="${E(r.id)}">刪除</button></span>
     </div>`).join("");
   }
