@@ -293,3 +293,10 @@ body.pw-has-sheet{padding-bottom:150px}
 .pw-bubble small{text-align:center}
 .pw-bl .pw-bubble{bottom:calc(90px + env(safe-area-inset-bottom))}
 .pw-bl .pw-arrow{left:26%;bottom:calc(10px + env(safe-area-inset-bottom))}
+
+/* 上方分頁（紀錄、房客・房號…）：文字不折行，手機放不下時可左右滑 */
+.views{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.views::-webkit-scrollbar{display:none}
+.views button{white-space:nowrap;flex:none}
+@media (max-width:640px){ nav.views{justify-content:space-between} nav.views button{padding:10px 7px;font-size:14.5px;letter-spacing:0} }
+@media (max-width:380px){ nav.views button{padding:10px 5px;font-size:14px} }
