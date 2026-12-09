@@ -10,7 +10,8 @@
   const appName = () => (window.__app && window.__app.name) || document.title || "套房管理系統";
   const E = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const LS = { get: k => { try{ return localStorage.getItem(k); }catch(_){ return null; } }, set: (k, v) => { try{ localStorage.setItem(k, v); }catch(_){} }, del: k => { try{ localStorage.removeItem(k); }catch(_){} } };
-  const snoozed = k => +(LS.get(k) || 0) > Date.now();
+  const forceInstall = /[?&]install=1/.test(location.search);   // 網址加 ?install=1：一定顯示加到桌面提示（給房客的連結、自己測試用）
+  const snoozed = k => !(forceInstall && k === "rl-inst-snooze") && +(LS.get(k) || 0) > Date.now();
   const snooze = (k, days) => LS.set(k, String(Date.now() + days * 864e5));
 
   // ---------- 共用：下方提示卡、說明視窗 ----------
