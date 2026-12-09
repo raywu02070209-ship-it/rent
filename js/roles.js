@@ -28,8 +28,8 @@ function afterRender(fn){ const orig = window.render; window.render = function()
 hub.p.then(x => {
   if (!x) return;
   if (x.role === "tenant"){ initTenant(x.acc); initTenantRent(x.acc); }
-  else if (x.role === "owner"){ initOwner(x.acc); const go = () => (typeof units !== "undefined" && document.querySelector("nav.views")) ? initOwnerMeter(x.acc) : setTimeout(go, 50); go(); }
-  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? (initMeter(), initRent()) : setTimeout(go, 50); go(); }
+  else if (x.role === "owner"){ initOwner(x.acc); const go = () => (typeof units !== "undefined" && document.querySelector("nav.views")) ? (initOwnerMeter(x.acc), initReport(x.acc)) : setTimeout(go, 50); go(); }
+  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? (initMeter(), initRent(), initReport(null)) : setTimeout(go, 50); go(); }
 });
 
 // 照片壓縮：最長邊 1600px，JPEG
@@ -422,6 +422,149 @@ function initRent(){
   try{ if (localStorage.getItem("rl-view") === "rent") window.setView("rent"); }catch(_){}
 }
 
+
+/* ======================= 報表（管理員＋屋主） ======================= */
+function initReport(acc){
+  const isOwner = !!acc, ids = acc ? (acc.unitIds || []) : null;
+  let rentPays = [], mReads = [], prop = "", mode = "month", ym = nowYM(), yr = nowYM().slice(0, 4), cFrom = today().slice(0, 8) + "01", cTo = today();
+  const tab = document.createElement("button"); tab.type = "button"; tab.role = "tab"; tab.id = "vReport"; tab.dataset.view = "report"; tab.setAttribute("aria-selected", "false"); tab.textContent = "報表";
+  document.querySelector("nav.views").appendChild(tab);
+  const view = document.createElement("div"); view.className = "view"; view.id = "viewReport"; view.hidden = true;
+  ($("viewRent") || $("viewMeter") || $("viewContracts")).after(view);
+  const origSetView = window.setView;
+  window.setView = function(v){ origSetView(v); view.hidden = v !== "report"; tab.setAttribute("aria-selected", v === "report"); if (v === "report") draw(); };
+  tab.onclick = () => window.setView("report");
+  const myUnits = () => isOwner ? units.filter(u => ids.includes(u.unitId || u.id)) : units;
+  const uid = u => u.unitId || u.id;
+  const props = () => [...new Set(myUnits().map(u => u.property))].filter(Boolean).sort();
+  const mask = n => { n = String(n || ""); if (!n) return ""; const h = (n.match(/(先生|小姐|女士)$/) || [""])[0], b = n.slice(0, n.length - h.length); return b.slice(0, 1) + (b.length > 1 ? "○○" : "") + h; };
+  const range = () => mode === "month" ? [ym + "-01", ym + "-31"] : mode === "year" ? [yr + "-01-01", yr + "-12-31"] : [cFrom, cTo];
+  const months = (a, b) => { const out = []; for (let p = a.slice(0, 7); p <= b.slice(0, 7) && out.length < 60; p = addM(p, 1)) out.push(p); return out; };
+  const inR = (d, a, b) => d && d >= a && d <= b;
+  const n0 = v => Math.round(+v || 0);
+  const fmt = v => n0(v).toLocaleString("zh-TW");
+  const md = d => d ? d.slice(5).replace("-", "/") : "";
+  const MG = { pct: "租金收入的百分比", fixed: "每月固定金額", room: "每間出租中房間每月" };
+  function data(p){
+    const [a, b] = range(), ms = months(a, b), us = myUnits().filter(u => u.property === p).sort((x, y) => String(x.room).localeCompare(String(y.room), "zh-Hant", { numeric: true }));
+    const from = (us.find(u => u.rentFrom) || {}).rentFrom || window.__rentStart || "";
+    const rentRows = us.filter(u => +u.rent > 0).map(u => {
+      const due = ms.filter(m => coversM(u, m) && (!from || m >= from) && (u.tenant || u.occ === "rented"));
+      const paidM = due.filter(m => (rentPays.find(x => x.id === rentKey(uid(u), m)) || {}).paid);
+      return { u, due, paidM, amt: n0(u.rent) }; }).filter(r => r.due.length);
+    const rentDue = rentRows.reduce((t, r) => t + r.amt * r.due.length, 0), rentGot = rentRows.reduce((t, r) => t + r.amt * r.paidM.length, 0);
+    const uids = new Set(us.map(uid));
+    const reads = mReads.filter(r => uids.has(r.unitId) && inR(r.date, a, b)).sort((x, y) => String(x.date).localeCompare(String(y.date)) || String(x.room).localeCompare(String(y.room), "zh-Hant", { numeric: true }));
+    const elecAll = reads.filter(r => r.settle !== "owner").reduce((t, r) => t + n0(r.amount), 0), elecGot = reads.filter(r => r.settle !== "owner" && r.paid).reduce((t, r) => t + n0(r.amount), 0);
+    const recs = records.filter(r => r.property === p && inR(r.date, a, b));
+    const repairs = recs.filter(r => ["repair", "purchase", "assist"].includes(r.type) && r.bearer === "landlord" && +r.amount > 0).sort((x, y) => x.date.localeCompare(y.date));
+    const repTot = repairs.reduce((t, r) => t + n0(r.amount), 0);
+    const deps = recs.filter(r => (r.type === "sign" && +r.deposit > 0) || (r.type === "moveout" && +r.deposit > 0)).sort((x, y) => x.date.localeCompare(y.date)).map(r => ({ r, v: r.type === "sign" ? n0(r.deposit) : -n0(r.deposit) }));
+    const depTot = deps.reduce((t, d) => t + d.v, 0);
+    const mg = (us.find(u => u.mgmt) || {}).mgmt || (properties && (properties.find(x => x.name === p) || {}).mgmt) || null;
+    let mgTot = 0, mgTxt = "";
+    if (mg && +mg.value > 0){
+      if (mg.type === "pct"){ mgTot = Math.round(rentGot * mg.value / 100); mgTxt = `已收租金 ${fmt(rentGot)} × ${mg.value}%`; }
+      else if (mg.type === "fixed"){ mgTot = n0(mg.value) * ms.length; mgTxt = `每月 ${fmt(mg.value)} 元 × ${ms.length} 個月`; }
+      else if (mg.type === "room"){ const rm = ms.reduce((t, m) => t + us.filter(u => +u.rent > 0 && coversM(u, m) && (u.tenant || u.occ === "rented")).length, 0); mgTot = n0(mg.value) * rm; mgTxt = `每間每月 ${fmt(mg.value)} 元 × ${rm} 間月`; }
+    }
+    const income = rentGot + elecGot + depTot, cost = repTot + mgTot;
+    const t0 = today(), soon = us.filter(u => (u.tenant || u.occ === "rented") && u.leaseEnd && u.leaseEnd >= t0 && u.leaseEnd <= (() => { const d = new Date(); d.setDate(d.getDate() + 60); return d.toLocaleDateString("sv-SE"); })());
+    const events = recs.filter(r => ["sign", "renew", "moveout"].includes(r.type)).map(r => ({ room: r.room, txt: r.type === "sign" ? "新房客簽約" : r.type === "renew" ? "續約" : "退租", d: r.date }))
+      .concat(soon.map(u => ({ room: u.room, txt: "租約即將到期", d: u.leaseEnd }))).sort((x, y) => String(x.d).localeCompare(String(y.d)));
+    const rented = us.filter(u => u.tenant || u.occ === "rented").length;
+    return { a, b, ms, us, rentRows, rentDue, rentGot, reads, elecAll, elecGot, repairs, repTot, deps, depTot, mg, mgTot, mgTxt, income, cost, net: income - cost, events, rented };
+  }
+  function html(p){
+    const d = data(p), one = mode === "month", title = one ? "物件月報" : mode === "year" ? "物件年報" : "物件報表";
+    const owners = [...new Set(d.us.map(u => u.owner).filter(Boolean))].join("、");
+    const st = ok => `<span class="rp-c ${ok ? "ok" : "no"}">${ok ? "已收款" : "未收款"}</span>`;
+    return `<div class="rp-page">
+      <div class="rp-hd"><div><h1>${title}</h1><p>${E(p)}${owners ? "　・　屋主：" + E(owners) : ""}</p></div>
+        <div class="rp-r">報表期間：${E(zhDate(d.a).replace(/（.）/, ""))}～${E(zhDate(d.b > today() && one ? d.b.slice(0, 8) + new Date(+d.b.slice(0, 4), +d.b.slice(5, 7), 0).getDate() : d.b).replace(/（.）/, ""))}<br>產出日期：${E(zhDate(today()).replace(/（.）/, ""))}</div></div>
+      <div class="rp-tiles">
+        <div><small>收入合計</small><b class="ok">$${fmt(d.income)}</b><small>租金 ${fmt(d.rentGot)}・電費 ${fmt(d.elecGot)}・押金 ${fmt(d.depTot)}</small></div>
+        <div><small>房東負擔支出</small><b class="bad">$${fmt(d.repTot)}</b><small>修繕・代購 ${d.repairs.length} 筆</small></div>
+        <div><small>代管費</small><b class="bad">$${fmt(d.mgTot)}</b><small>${E(d.mgTxt || "未設定")}</small></div>
+        <div class="net"><small>本期淨額</small><b>$${fmt(d.net)}</b><small>收入－支出－代管費</small></div></div>
+      <p class="rp-sub">出租狀況：共 ${d.us.length} 間，出租中 ${d.rented} 間、空房 ${d.us.length - d.rented} 間</p>
+      <h2>租金</h2>${d.rentRows.length ? `<table><tr><th>房號</th><th>房客</th><th class="n">月租金</th>${one ? "<th>狀態</th>" : `<th class="n">已收</th><th class="n">未收</th>`}</tr>
+        ${d.rentRows.map(r => `<tr><td>${E(r.u.room)}</td><td>${E(mask((r.u.tenant || "") + (r.u.honor || "")))}</td><td class="n">${fmt(r.amt)}</td>${one ? `<td>${st(r.paidM.length === r.due.length)}</td>` : `<td class="n">${fmt(r.amt * r.paidM.length)}</td><td class="n">${fmt(r.amt * (r.due.length - r.paidM.length))}</td>`}</tr>`).join("")}
+        <tr class="tot"><td colspan="2">合計</td><td class="n">${fmt(d.rentDue)}</td>${one ? `<td>已收 ${fmt(d.rentGot)}・未收 ${fmt(d.rentDue - d.rentGot)}</td>` : `<td class="n">${fmt(d.rentGot)}</td><td class="n">${fmt(d.rentDue - d.rentGot)}</td>`}</tr></table>` : `<p class="rp-none">這段期間沒有租金紀錄。</p>`}
+      <h2>押金</h2>${d.deps.length ? `<table><tr><th>日期</th><th>房號</th><th>項目</th><th class="n">金額</th></tr>${d.deps.map(x => `<tr><td>${md(x.r.date)}</td><td>${E(x.r.room)}</td><td>${x.v > 0 ? "收取押金" : "退還押金"}</td><td class="n">${x.v < 0 ? "－" : ""}${fmt(Math.abs(x.v))}</td></tr>`).join("")}<tr class="tot"><td colspan="3">合計</td><td class="n">${d.depTot < 0 ? "－" : ""}${fmt(Math.abs(d.depTot))}</td></tr></table>` : `<p class="rp-none">這段期間沒有收取或退還押金。</p>`}
+      <h2>電費</h2>${d.reads.length ? `<table><tr><th>抄表日</th><th>房號</th><th class="n">用電</th><th class="n">電費</th><th>狀態</th></tr>${d.reads.map(r => `<tr><td>${md(r.date)}</td><td>${E(r.room)}</td><td class="n">${fmt(r.kwh)} 度</td><td class="n">${r.settle === "owner" ? "—" : fmt(r.amount)}</td><td>${r.settle === "owner" ? `<span class="rp-c pre">房東自行結算</span>` : st(r.paid)}</td></tr>`).join("")}<tr class="tot"><td colspan="3">合計</td><td class="n">${fmt(d.elecAll)}</td><td>已收 ${fmt(d.elecGot)}</td></tr></table>` : `<p class="rp-none">這段期間沒有抄表紀錄。</p>`}
+      <h2>修繕・代購（房東負擔）</h2>${d.repairs.length ? `<table><tr><th>日期</th><th>房號</th><th>事項</th><th class="n">金額</th></tr>${d.repairs.map(r => `<tr><td>${md(r.date)}</td><td>${E(r.room)}</td><td>${E(r.title)}</td><td class="n">${fmt(r.amount)}</td></tr>`).join("")}<tr class="tot"><td colspan="3">合計</td><td class="n">${fmt(d.repTot)}</td></tr></table>` : `<p class="rp-none">這段期間沒有房東負擔的修繕或代購。</p>`}
+      ${d.events.length ? `<h2>租約異動與提醒</h2><table><tr><th>房號</th><th>事項</th><th>日期</th></tr>${d.events.map(x => `<tr><td>${E(x.room)}</td><td>${E(x.txt)}</td><td>${E(String(x.d || "").replace(/-/g, "/"))}</td></tr>`).join("")}</table>` : ""}
+      <div class="rp-foot">套房管理系統・${title}</div></div>`;
+  }
+  function draw(){
+    if (view.hidden) return;
+    const ps = props(); if (!ps.includes(prop)) prop = ps[0] || "";
+    const pobj = !isOwner && typeof properties !== "undefined" ? properties.find(x => x.name === prop) : null, mg = (pobj && pobj.mgmt) || {};
+    view.innerHTML = `<div class="rp-bar">
+        ${ps.length > 1 ? `<label class="field"><span>物件</span><select id="rpProp">${ps.map(x => `<option ${x === prop ? "selected" : ""}>${E(x)}</option>`).join("")}</select></label>` : ""}
+        <div class="field"><span>期間</span><div class="rp-seg">${[["month", "月報"], ["year", "年報"], ["custom", "自訂"]].map(([k, v]) => `<button type="button" data-rpmode="${k}" class="${mode === k ? "on" : ""}">${v}</button>`).join("")}</div></div>
+        ${mode === "month" ? `<label class="field"><span>月份</span><input type="month" id="rpYM" value="${E(ym)}"></label>` : mode === "year" ? `<label class="field"><span>年份</span><select id="rpYr">${Array.from({ length: 6 }, (_, i) => String(+nowYM().slice(0, 4) - i)).map(y => `<option ${y === yr ? "selected" : ""}>${y}</option>`).join("")}</select></label>`
+          : `<label class="field"><span>從</span><input type="date" id="rpFrom" value="${E(cFrom)}"></label><label class="field"><span>到</span><input type="date" id="rpTo" value="${E(cTo)}"></label>`}
+        <button type="button" class="primary rp-dl" id="rpPdf">下載 PDF</button></div>
+      ${!isOwner && pobj ? `<div class="rp-mg"><b>代管費設定（${E(shortProp(prop))}）</b><select id="rpMgT"><option value="">不收代管費</option>${Object.entries(MG).map(([k, v]) => `<option value="${k}" ${mg.type === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <input id="rpMgV" inputmode="decimal" value="${E(mg.value ?? "")}" placeholder="${mg.type === "pct" ? "例如 8" : "金額"}"><span>${mg.type === "pct" ? "%" : "元"}</span><button type="button" id="rpMgSave">儲存</button></div>` : ""}
+      ${prop ? html(prop) : `<p class="hint">還沒有物件資料。</p>`}`;
+  }
+  view.addEventListener("change", e => {
+    const t = e.target;
+    if (t.id === "rpMgT"){ const u = t.parentElement.querySelector("span"); if (u) u.textContent = t.value === "pct" ? "%" : "元"; return; }
+    if (t.id === "rpProp") prop = t.value; else if (t.id === "rpYM" && /^\d{4}-\d{2}$/.test(t.value)) ym = t.value; else if (t.id === "rpYr") yr = t.value;
+    else if (t.id === "rpFrom") cFrom = t.value; else if (t.id === "rpTo") cTo = t.value; else return;
+    draw();
+  });
+  view.addEventListener("click", async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.rpmode){ mode = b.dataset.rpmode; draw(); return; }
+    if (b.id === "rpMgSave"){
+      const p = properties.find(x => x.name === prop); if (!p) return;
+      const type = $("rpMgT").value, value = parseFloat($("rpMgV").value);
+      await window.__fb.setDoc("properties/" + p.id, { mgmt: type && value > 0 ? { type, value } : null }, true).catch(() => {});
+      p.mgmt = type && value > 0 ? { type, value } : null; toast("已儲存代管費設定"); draw(); return;
+    }
+    if (b.id === "rpPdf") return reportPDF(b);
+  });
+  async function reportPDF(btn){
+    if (typeof downloads === "undefined" || !downloads){ toast("目前無法下載，請重新整理後再試"); return; }
+    btn.disabled = true; const lb = btn.textContent; btn.textContent = "產生中…";
+    const host = document.createElement("div"); host.id = "rphost";
+    host.style.cssText = "position:absolute;left:0;top:0;width:794px;z-index:-1;opacity:0;pointer-events:none;background:#fff";
+    host.innerHTML = html(prop); document.body.appendChild(host);
+    try{
+      await loadScript("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");
+      await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      const pg = host.querySelector(".rp-page"), r0 = pg.getBoundingClientRect();
+      const cuts = [...pg.querySelectorAll("tr,h2,.rp-tiles,.rp-sub,.rp-none,.rp-hd")].map(x => { const r = x.getBoundingClientRect(); return { t: r.top - r0.top, b: r.bottom - r0.top, h2: x.tagName === "H2" }; });
+      const canvas = await window.html2canvas(pg, { scale: 1.7, backgroundColor: "#ffffff", logging: false, scrollX: 0, scrollY: -window.scrollY, onclone: d => { const h = d.getElementById("rphost"); if (h) h.style.opacity = "1"; } });
+      const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
+      const W = 210, k = canvas.width / r0.width, pageH = r0.width * 297 / 210;
+      let y = 0, first = true;
+      while (y < r0.height - 2){
+        let end = r0.height - y <= pageH * 1.1 ? r0.height : Math.min(y + pageH, r0.height);   // 最後只剩一點點就縮小放同一頁
+        if (end < r0.height){ const ok = cuts.filter(c => c.b <= end && c.b > y + 80); if (ok.length){ let c = ok[ok.length - 1]; const nx = cuts.find(z => z.t >= c.b - 1); if (nx && nx.h2 && ok.length > 1) c = ok[ok.length - 2]; end = c.b + 2; } }
+        const pc = document.createElement("canvas"); pc.width = canvas.width; pc.height = Math.round((end - y) * k);
+        const cx = pc.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, pc.width, pc.height); cx.drawImage(canvas, 0, Math.round(y * k), canvas.width, pc.height, 0, 0, pc.width, pc.height);
+        if (!first) pdf.addPage(); first = false;
+        let w = W, h = (end - y) * W / r0.width; if (h > 297){ w = W * 297 / h; h = 297; }
+        pdf.addImage(pc.toDataURL("image/jpeg", 0.8), "JPEG", (W - w) / 2, 0, w, h);
+        y = end;
+      }
+      const name = `${shortProp(prop)}_${mode === "month" ? zhYM(ym) + "月報" : mode === "year" ? yr + "年報" : cFrom + "至" + cTo + "報表"}.pdf`;
+      await downloads.save({ filename: name, data: pdf.output("blob") });
+    }catch(err){ console.error(err); toast("產生 PDF 失敗，請再試一次"); }
+    finally{ host.remove(); btn.disabled = false; btn.textContent = lb; }
+  }
+  const filt = ids ? [["unitId", "in", ids.slice(0, 30)]] : null;
+  if (!isOwner || ids.length){ window.__fb.watch("rentPays", l => { rentPays = l; draw(); }, filt); window.__fb.watch("meterReads", l => { mReads = l; draw(); }, filt); }
+  afterRender(draw);
+}
+
 /* ======================= 電表 ======================= */
 function initMeter(){
   let reads = [], meterCfg = { rate: 5 }, propFilter = "", lastSaved = [];
@@ -771,7 +914,9 @@ function initAdmin(){
 
   // ---- 屋主看的副本：去掉私人備註與實際簽署時間 ----
   const UNIT_KEYS = ["property", "floor", "room", "owner", "tenant", "honor", "phone", "tenant2", "honor2", "phone2", "leaseStart", "leaseEnd", "rent", "deposit", "keyDeposit", "payDay", "photos", "handovers", "vacantSince", "lastTenant", "meter", "contractId", "createdAt"];
-  const unitView = u => { const o = { unitId: u.id }; UNIT_KEYS.forEach(k => { if (u[k] !== undefined) o[k] = u[k]; }); return o; };
+  const unitView = u => { const o = { unitId: u.id }; UNIT_KEYS.forEach(k => { if (u[k] !== undefined) o[k] = u[k]; });
+    const pm = (properties.find(p => p.name === u.property) || {}).mgmt; if (pm) o.mgmt = pm;   // 屋主報表算代管費用
+    if (window.__rentStart) o.rentFrom = window.__rentStart; return o; };
   const contractView = c => { const { id, actualStamps, actual, ...rest } = c; return rest; };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const strip = d => { if (!d) return d; const { id, ...r } = d; return r; };
