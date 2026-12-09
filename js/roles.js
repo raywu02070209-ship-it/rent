@@ -535,7 +535,7 @@ function initRenewAdmin(){
     const uid = li.dataset.exunit, end = li.dataset.exend; if (!uid) return;
     const r = rn.find(x => x.id === uid + "_" + end);
     let el = li.querySelector(".ex-rn"); if (!el){ el = document.createElement("span"); el.className = "ex-rn"; li.append(el); }
-    el.innerHTML = (r ? `<em class="rn-${E(r.status)}">${E(ST[r.status] || r.status)}${r.note ? "：" + E(r.note) : ""}</em>` : "")
+    el.innerHTML = (r ? `<em class="rn-${E(r.status)}">${E(r.status === "asked" ? `已詢問${+r.askCount > 1 ? " " + r.askCount + " 次" : ""}，等房客回覆` : ST[r.status] || r.status)}${r.note ? "：" + E(r.note) : ""}</em>` : `<em>剩 60 天起每天早上 10 點自動詢問</em>`)
       + `<button type="button" data-rnask="${E(uid)}" data-rnend="${E(end)}">${r ? "再推播一次" : "推播詢問續約"}</button>`;
   });
   box.addEventListener("click", async e => {
@@ -545,7 +545,7 @@ function initRenewAdmin(){
     b.disabled = true; b.textContent = "推播中…";
     try{
       await window.__fb.setDoc("renewals/" + id, { unitId: u.id, property: u.property || "", room: u.room || "", leaseEnd: end, tenantName: (u.tenant || "") + (u.honor || ""),
-        status: "asked", note: "", askedAt: nowISO(), ...(old ? {} : { createdAt: nowISO() }) }, true);
+        status: "asked", note: "", askedAt: nowISO(), askCount: ((old && +old.askCount) || 0) + 1, lastAskAt: nowISO(), lastAskDate: today(), ...(old ? {} : { createdAt: nowISO() }) }, true);
       const res = await pushToUnits([{ unitId: u.id, tag: "renew-" + id, title: `續約詢問・${u.room || ""}`,
         body: `您的租約將於 ${zhDate(end)} 到期，請問是否續約？請打開系統，在最上方回覆「我要續約」「想先聊聊」或「不續約」。` }]);
       toastLong(pushResultMsg(res, { [u.id]: (u.room || "") + (u.tenant ? " " + u.tenant + (u.honor || "") : "") }) + (res && res[u.id] && !res[u.id].devices ? "；房客打開系統時也會看到續約詢問" : ""));

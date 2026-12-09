@@ -164,6 +164,53 @@ function pushTenant_(C, d) {
   return { ok: true, result: res };
 }
 
+// ---------- 自動續約詢問（每天早上 10 點） ----------
+// 租約剩 60 天：第一次詢問；剩 30 天還沒回覆：再問一次；30 天內還沒回覆：每 2 天問一次，直到房客點選回覆（或租約到期）
+const RENEW_FIRST = 60, RENEW_SECOND = 30, RENEW_EVERY = 2;
+function setupDailyRenewAsk() {
+  ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === "dailyRenewAsk") ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger("dailyRenewAsk").timeBased().everyDays(1).atHour(10).inTimezone("Asia/Taipei").create();
+  // 不立刻執行：第一次會在下一個早上 10 點自動跑
+}
+function fsSet_(C, path, obj) {   // 依型別寫入欄位（只更新給的欄位，文件不存在會新建）
+  const fields = {};
+  Object.keys(obj).forEach(k => { const v = obj[k];
+    fields[k] = typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : typeof v === 'boolean' ? { booleanValue: v } : { stringValue: String(v) }; });
+  const r = fsFetch_(fsUrl_(C, path) + '?' + Object.keys(obj).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&'),
+    { method: 'patch', contentType: 'application/json', payload: JSON.stringify({ fields: fields }) });
+  if (r.getResponseCode() !== 200) console.warn('fsSet ' + path + ' ' + r.getContentText().slice(0, 200));
+}
+function dailyRenewAsk() {
+  Object.keys(CLIENTS).forEach(k => { try { renewAskFor_(CLIENTS[k]); } catch (err) { console.error(CLIENTS[k].name + '：' + err); } });
+}
+function renewAskFor_(C) {
+  const tz = 'Asia/Taipei', today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const day = s => Math.round((new Date(String(s).slice(0, 10) + 'T00:00:00+08:00') - new Date(today + 'T00:00:00+08:00')) / 86400000);
+  const rented = u => u.occ === 'rented' ? true : u.occ === 'vacant' ? false : !!u.tenant;
+  const units = fsList_(C, 'units').filter(u => rented(u) && /^\d{4}-\d{2}-\d{2}$/.test(u.leaseEnd || ''));
+  const rns = {}; fsList_(C, 'renewals').forEach(r => rns[r._id] = r);
+  const tenants = fsList_(C, 'access').filter(a => a.role === 'tenant');
+  const now = new Date().toISOString(); let asked = 0;
+  units.forEach(u => {
+    const left = day(u.leaseEnd); if (left < 0 || left > RENEW_FIRST) return;
+    const id = u._id + '_' + u.leaseEnd, r = rns[id];
+    if (r && r.status && r.status !== 'asked') return;   // 已回覆就不再問
+    let why = '';
+    if (!r) why = 'first';
+    else if (left <= RENEW_SECOND && r.ask30 !== true) why = 'second';
+    else if (left <= RENEW_SECOND && day(r.lastAskDate || String(r.lastAskAt || r.askedAt || '').slice(0, 10) || today) <= -RENEW_EVERY) why = 'again';
+    if (!why) return;
+    const emails = tenants.filter(a => ((a._fields.unitIds || {}).arrayValue || {}).values && a._fields.unitIds.arrayValue.values.some(v => v.stringValue === u._id)).map(a => a._id);
+    const n = Number(r && r.askCount) || 0;
+    fsSet_(C, 'renewals/' + id, Object.assign(r ? {} : { unitId: u._id, property: u.property || '', room: u.room || '', leaseEnd: u.leaseEnd, tenantName: (u.tenant || '') + (u.honor || ''), status: 'asked', note: '', askedAt: now, createdAt: now },
+      { askCount: n + 1, lastAskAt: now, lastAskDate: today, auto: true }, left <= RENEW_SECOND ? { ask30: true } : {}));
+    if (emails.length) pushTo_(C, emails, { title: (n ? '續約提醒・' : '續約詢問・') + (u.room || ''), url: C.site, tag: 'renew-' + id,
+      body: '您的租約將於 ' + zhDate_(u.leaseEnd) + ' 到期（剩 ' + left + ' 天），' + (n ? '還沒收到您的回覆，' : '') + '請問是否續約？請打開系統，在最上方回覆「我要續約」「想先聊聊」或「不續約」。' });
+    asked++;
+  });
+  console.log(C.name + '：續約詢問 ' + asked + ' 間');
+}
+
 function testMail() {
   Object.keys(CLIENTS).forEach(k => MailApp.sendEmail(CLIENTS[k].admins.join(','), CLIENTS[k].name + '測試信', '收到這封信，代表 Email 通知設定成功。'));
 }
