@@ -270,6 +270,10 @@ function initMeter(){
   }
   const unitReads = u => reads.filter(r => r.unitId === u.id).sort((a, b) => String(b.date + b.createdAt).localeCompare(String(a.date + a.createdAt)));
   const curDate = () => view.dataset.date || today();
+  // 抄過表的日期清單（依上方物件篩選），方便日後查詢
+  const pastDates = () => { const ok = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id)), m = {};
+    reads.forEach(r => { if (r.date && ok.has(r.unitId)) m[r.date] = (m[r.date] || 0) + 1; });
+    return Object.entries(m).sort((a, b) => b[0].localeCompare(a[0])); };
   // 選定抄表日期那天已存的紀錄（補登或回頭看某天時，直接帶入當天的度數）
   const readOn = (u, d) => unitReads(u).find(r => r.date === d);
   function prevOf(u, mode){
@@ -320,6 +324,7 @@ function initMeter(){
     view.innerHTML = `
       <div class="mt-top">
         <label class="field"><span>抄表日期</span><input type="date" id="mtDate" value="${E(view.dataset.date || today())}"></label>
+        ${pastDates().length ? `<label class="field"><span>查之前抄表的日期</span><select id="mtPast"><option value="">選擇日期…</option>${pastDates().map(([d, n]) => `<option value="${E(d)}" ${d === (view.dataset.date || "") ? "selected" : ""}>${E(zhDate(d))}（${n} 間）</option>`).join("")}</select></label>` : ""}
         <label class="field"><span>物件</span><select id="mtProp"><option value="">全部物件</option>${ps.map(p => `<option ${p === propFilter ? "selected" : ""}>${E(p)}</option>`).join("")}</select></label>
         <label class="field"><span>預設每度（合約沒寫時使用）</span><span class="mt-rate"><input id="mtDefRate" type="number" step="0.1" min="0" inputmode="decimal" value="${E(num(meterCfg.rate) ?? 5)}"> 元</span></label>
       </div>
@@ -387,6 +392,7 @@ function initMeter(){
     const row = e.target.closest(".mt-row[data-uid]"); if (row) updRow(row); updSum(); });
   view.addEventListener("change", async e => {
     if (e.target.id === "mtProp"){ propFilter = e.target.value; view.dataset.date = $("mtDate").value; draw(); }
+    else if (e.target.id === "mtPast"){ if (!e.target.value) return; view.dataset.date = e.target.value; view.dataset.reset = "1"; unlockedRows.clear(); doneShown = false; lastSaved = []; sumDate = e.target.value; draw(); }
     else if (e.target.id === "mtDate"){ view.dataset.date = e.target.value; view.dataset.reset = "1"; unlockedRows.clear(); doneShown = false; lastSaved = []; draw(); }
     else if (e.target.id === "mtDefRate"){ const r = num(e.target.value); if (r != null){ await window.__fb.setDoc("settings/meter", { rate: r }, true); toast("已更新預設電費"); } }
     else if (e.target.dataset.mmode){ await window.__fb.setDoc("units/" + e.target.dataset.mmode, { meter: { modeSel: e.target.value } }, true); toast(e.target.value === "split" ? "已改為 110V／220V 分開抄" : "已改為單一電表"); }
