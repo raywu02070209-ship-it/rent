@@ -502,10 +502,8 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
           : `上次 ${fmtN((r.prev || {}).r)} 度 → 本次 ${fmtN((r.cur || {}).r)} 度`;
         out += `\n\n${r.room}${r.tenant ? " " + r.tenant : ""}${r.paid ? "（已收）" : ""}\n${pc}\n用電 ${fmtN(r.kwh)} 度 × 每度 ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元`;
         kwh += r.kwh || 0; });
-      if (Object.keys(byP).length > 1) out += `\n\n小計 ${rs.length} 間，${money(sub).replace("$", "")} 元`;
       tot += sub;
     });
-    out += `\n\n合計 ${l.length} 間，用電 ${fmtN(kwh)} 度，電費 ${money(tot).replace("$", "")} 元`;
     return out;
   }
   function sumBox(){
