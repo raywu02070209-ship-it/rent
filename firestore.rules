@@ -30,6 +30,23 @@ service cloud.firestore {
         && request.resource.data.payProof is list && request.resource.data.payProof.size() > 0 && request.resource.data.payProof.size() <= 5
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paid', 'paidDate', 'paidBy', 'payProof', 'payNote', 'updatedAt']); }
 
+    // 租金繳費：屋主看名下房間；房客只看自己名字的那幾期，可勾選已繳並附匯款證明回報
+    match /rentPays/{id} {
+      allow read: if (hasRole('owner') && myUnit(resource.data.unitId))
+        || (hasRole('tenant') && myUnit(resource.data.unitId) && resource.data.tenantName == acc().name);
+      allow create: if hasRole('tenant') && myUnit(request.resource.data.unitId)
+        && id == request.resource.data.unitId + '_' + request.resource.data.period
+        && request.resource.data.tenantName == acc().name
+        && request.resource.data.paid == true && request.resource.data.paidBy == 'tenant'
+        && request.resource.data.payProof is list && request.resource.data.payProof.size() > 0 && request.resource.data.payProof.size() <= 5
+        && request.resource.data.keys().hasOnly(['unitId', 'period', 'amount', 'room', 'tenantName', 'paid', 'paidDate', 'paidBy', 'payProof', 'payNote', 'createdAt', 'updatedAt']);
+      allow update: if hasRole('tenant') && myUnit(resource.data.unitId) && resource.data.tenantName == acc().name
+        && resource.data.get('paid', false) != true
+        && request.resource.data.paid == true && request.resource.data.paidBy == 'tenant'
+        && request.resource.data.payProof is list && request.resource.data.payProof.size() > 0 && request.resource.data.payProof.size() <= 5
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paid', 'paidDate', 'paidBy', 'payProof', 'payNote', 'updatedAt']);
+    }
+
     // 房客：報修申請（只能新增、看自己的）
     match /requests/{id} {
       allow read: if hasRole('tenant') && resource.data.uid == request.auth.uid;

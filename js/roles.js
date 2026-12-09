@@ -27,9 +27,9 @@ function afterRender(fn){ const orig = window.render; window.render = function()
 
 hub.p.then(x => {
   if (!x) return;
-  if (x.role === "tenant") initTenant(x.acc);
+  if (x.role === "tenant"){ initTenant(x.acc); initTenantRent(x.acc); }
   else if (x.role === "owner"){ initOwner(x.acc); const go = () => (typeof units !== "undefined" && document.querySelector("nav.views")) ? initOwnerMeter(x.acc) : setTimeout(go, 50); go(); }
-  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? initMeter() : setTimeout(go, 50); go(); }
+  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? (initMeter(), initRent()) : setTimeout(go, 50); go(); }
 });
 
 // 照片壓縮：最長邊 1600px，JPEG
@@ -49,6 +49,7 @@ function initTenant(acc){
   box.innerHTML = `
     <div class="tp-head"><img src="icon.png" alt=""><div><h1>房客服務</h1><p>${E(acc.name || "")}${ids.length ? "・" + ids.map(i => E(rooms[i] || "")).join("、") : ""}</p></div></div>
     <section class="tp-card" id="tpContracts" hidden></section>
+    <section class="tp-card" id="tpRent" hidden></section>
     <section class="tp-card" id="tpMeter"><h2>電費紀錄</h2><p class="tp-hint">載入中…</p></section>
     <section class="tp-card">
       <h2>報修／代購／協助申請</h2>
@@ -280,6 +281,145 @@ function initOwnerMeter(acc){
   }
   afterRender(draw);
   try{ if (localStorage.getItem("rl-view") === "meter") window.setView("meter"); }catch(_){}
+}
+
+
+/* ======================= 租金繳費 ======================= */
+const ymOf = d => String(d || "").slice(0, 7);
+const addM = (p, n) => { let [y, m] = p.split("-").map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return `${y}-${String(m).padStart(2, "0")}`; };
+const zhYM = p => { const [y, m] = String(p).split("-").map(Number); return y ? `${y}年${m}月` : ""; };
+const coversM = (i, p) => (!i.leaseStart || ymOf(i.leaseStart) <= p) && (!i.leaseEnd || ymOf(i.leaseEnd) >= p);
+const payDayTxt = d => { const n = String(d || "").match(/\d+/); return n ? `每月 ${n[0]} 號` : ""; };
+const nowYM = () => today().slice(0, 7);
+const rentKey = (uid, p) => `${uid}_${p}`;
+
+// ---- 房客：租金繳費（勾選已繳＋上傳匯款證明才算完成） ----
+function initTenantRent(acc){
+  const ids = acc.unitIds || [], rooms = acc.rooms || {}, box = $("tpRent");
+  let pays = [], open = "", files = [], busy = false;
+  const info = () => acc.rentInfo || {};
+  const periods = id => { const i = info()[id] || {}; if (!(i.rent > 0)) return [];
+    const start = [ymOf(i.leaseStart) || addM(nowYM(), -2), addM(nowYM(), -11), i.from || ""].sort().pop(), out = [];
+    for (let p = nowYM(); p >= start; p = addM(p, -1)){ if (coversM(i, p)) out.push(p); if (out.length >= 12) break; }
+    return out; };
+  function draw(){
+    const list = ids.flatMap(id => periods(id).map(p => ({ id, p, i: info()[id], d: pays.find(x => x.id === rentKey(id, p)) })));
+    box.hidden = !list.length; if (!list.length) return;
+    box.innerHTML = `<h2>租金繳費</h2><p class="tp-hint">匯款後請按「回報已繳費」，勾選並上傳匯款截圖，就完成這期的繳費登記。</p>` + list.map(({ id, p, i, d }) => {
+      const k = rentKey(id, p), paid = d && d.paid;
+      return `<div class="tp-req"><div class="tp-req-h"><span class="tp-chip">${E(zhYM(p))}租金</span><span class="tp-st ${paid ? "st-done" : "st-todo"}">${paid ? "已繳" : "待繳"}</span></div>
+        <p>${ids.length > 1 ? E(rooms[id] || "") + "　" : ""}<b>${E(money(i.rent))}</b>${payDayTxt(i.payDay) ? `<small>　繳費日：${E(payDayTxt(i.payDay))}</small>` : ""}</p>
+        ${paid ? `<small>${d.paidBy === "tenant" ? `已於 ${E(zhDate(d.paidDate || ""))} 回報繳費，附 ${(d.payProof || []).length} 份證明` : d.paidBy === "pre" ? "已預繳" : "管理人已確認收款"}</small>` : ""}
+        ${paid ? "" : open === k ? `<div class="tp-pay">
+          <label class="tp-pay-ck"><input type="checkbox" id="trOk"> 我已繳納 ${E(zhYM(p))}租金 ${E(money(i.rent))}</label>
+          <label class="tp-pay-up"><input type="file" id="trFile" accept="image/*,application/pdf" multiple hidden>＋ 上傳匯款證明（轉帳截圖、收據照片）</label>
+          <div class="tp-pay-files">${files.map((f, n) => `<span>${E(f.name)} <button type="button" data-trrm="${n}" aria-label="移除">✕</button></span>`).join("")}</div>
+          <input id="trNote" placeholder="備註（選填），例如：轉帳帳號後五碼 12345" maxlength="100">
+          <p class="err" id="trErr" hidden></p>
+          <div class="tp-row"><button type="button" data-trcancel>取消</button><button type="button" class="tp-primary" data-trsend="${E(k)}">送出</button></div></div>`
+          : `<div class="tp-row"><button type="button" class="tp-primary" data-tropen="${E(k)}">回報已繳費</button></div>`}</div>`; }).join("");
+  }
+  const keepVals = fn => { const n = $("trNote") ? $("trNote").value : "", c = $("trOk") ? $("trOk").checked : false; fn(); if ($("trNote")) $("trNote").value = n; if ($("trOk")) $("trOk").checked = c; };
+  box.addEventListener("click", async e => {
+    const b = e.target.closest("button"); if (!b || busy) return;
+    if (b.dataset.tropen){ open = b.dataset.tropen; files = []; draw(); return; }
+    if (b.dataset.trcancel !== undefined){ open = ""; files = []; draw(); return; }
+    if (b.dataset.trrm){ keepVals(() => { files.splice(+b.dataset.trrm, 1); draw(); }); return; }
+    if (b.dataset.trsend){
+      const err = m => { $("trErr").textContent = m; $("trErr").hidden = !m; };
+      if (!$("trOk").checked) return err("請勾選「我已繳納」。");
+      if (!files.length) return err("請上傳匯款證明（轉帳截圖或收據照片）。");
+      const k = b.dataset.trsend, uid = k.slice(0, k.lastIndexOf("_")), p = k.slice(k.lastIndexOf("_") + 1), i = info()[uid] || {}, note = $("trNote").value.trim();
+      busy = true; b.disabled = true; b.textContent = "上傳中…";
+      try{
+        const proof = [];
+        for (const f of files){ const blob = /^image\//.test(f.type) ? await shrink(f) : f;
+          proof.push({ id: (await window.__fb.upload(blob, { type: blob.type || f.type })).id, name: f.name, type: blob.type || f.type || "" }); }
+        const ex = pays.find(x => x.id === k), now = new Date().toISOString();
+        const d = { paid: true, paidDate: today(), paidBy: "tenant", payProof: proof, payNote: note, updatedAt: now };
+        await window.__fb.setDoc("rentPays/" + k, ex ? d : { ...d, unitId: uid, period: p, amount: +i.rent || 0, room: rooms[uid] || "", tenantName: acc.name || "", createdAt: now }, true);
+        open = ""; files = []; busy = false; toast("已回報繳費，謝謝！"); draw();
+      }catch(x){ busy = false; b.disabled = false; b.textContent = "送出";
+        err(x && /permission|權限/i.test(String(x.code || x.message)) ? "系統還在設定中，請稍後再試，或直接告訴管理人。" : "送出失敗，請檢查網路後再試一次。"); }
+    }
+  });
+  box.addEventListener("change", e => { if (e.target.id !== "trFile") return;
+    const add = [...e.target.files]; keepVals(() => { add.forEach(f => { if (files.length < 5 && f.size < 10 * 1024 * 1024) files.push(f); }); draw(); }); });
+  if (ids.length) window.__fb.watch("rentPays", l => { pays = l; if (!busy) keepVals(draw); }, [["unitId", "in", ids.slice(0, 30)], ["tenantName", "==", acc.name || ""]]);
+  draw();
+}
+
+// ---- 管理員：租金分頁（每月誰繳了、證明、手動標記已收） ----
+function initRent(){
+  let pays = [], month = nowYM(), propF = "", start = "", prepay = "";
+  const tab = document.createElement("button"); tab.type = "button"; tab.role = "tab"; tab.id = "vRent"; tab.dataset.view = "rent"; tab.setAttribute("aria-selected", "false"); tab.textContent = "租金";
+  document.querySelector("nav.views").appendChild(tab);
+  const view = document.createElement("div"); view.className = "view"; view.id = "viewRent"; view.hidden = true;
+  $("viewMeter") ? $("viewMeter").after(view) : $("viewContracts").after(view);
+  const origSetView = window.setView;
+  window.setView = function(v){ origSetView(v); view.hidden = v !== "rent"; tab.setAttribute("aria-selected", v === "rent"); if (v === "rent") draw(); };
+  tab.onclick = () => window.setView("rent");
+  const rented = u => window.__rented ? window.__rented(u) : !!u.tenant;
+  const due = () => (start && month < start) ? [] : units.filter(u => rented(u) && +u.rent > 0 && coversM(u, month) && (!propF || u.property === propF))
+    .sort((a, b) => String(a.property).localeCompare(String(b.property)) || String(a.room).localeCompare(String(b.room), "zh-Hant", { numeric: true }));
+  const payOf = u => pays.find(x => x.id === rentKey(u.id, month));
+  function draw(){
+    if (view.hidden) return;
+    const ps = [...new Set(units.map(u => u.property))].sort(), l = due();
+    const got = l.filter(u => (payOf(u) || {}).paid), sum = a => a.reduce((t, u) => t + (+u.rent || 0), 0);
+    view.innerHTML = `<div class="rt-top">
+        <label class="field"><span>月份</span><input type="month" id="rtMonth" value="${E(month)}"></label>
+        <label class="field"><span>物件</span><select id="rtProp"><option value="">全部物件</option>${ps.map(p => `<option ${p === propF ? "selected" : ""}>${E(p)}</option>`).join("")}</select></label>
+        <label class="field"><span>從哪個月開始用系統收租</span><input type="month" id="rtStart" value="${E(start)}"></label></div>
+      ${start && month < start ? `<p class="hint rt-before">${E(zhYM(month))}在系統開始收租（${E(zhYM(start))}）之前，不列入應收；之前的租金照你原本的方式記錄即可。</p>` : ""}
+      <div class="rt-sum"><div><small>應收</small><b>${l.length} 間・${E(money(sum(l)))}</b></div><div><small>已收</small><b class="ok">${got.length} 間・${E(money(sum(got)))}</b></div><div><small>未收</small><b class="bad">${l.length - got.length} 間・${E(money(sum(l) - sum(got)))}</b></div></div>
+      <p class="hint">房客匯款後會在自己的頁面勾選已繳並上傳匯款截圖，這裡會自動變成已收款。收到現金或要更正時，直接勾選或取消「已收款」。</p>
+      ${l.length - got.length ? `<div class="rt-copy"><button type="button" data-rtcopy>複製未繳名單</button></div>` : ""}
+      <section class="mt-hist">${l.length ? l.map(u => { const d = payOf(u) || {};
+        return `<div class="mt-hrow${d.paid ? " paid" : ""}"><b>${E(shortProp(u.property))} ${E(u.room)}</b><span>${E((u.tenant || "") + (u.honor || ""))}</span>
+          <span class="mt-hk">${E(money(u.rent))}${payDayTxt(u.payDay) ? `<small>（${E(payDayTxt(u.payDay))}）</small>` : ""}</span>
+          <label class="mt-paid"><input type="checkbox" data-rtpaid="${E(u.id)}" ${d.paid ? "checked" : ""}> 已收款</label>
+          ${d.paid ? (d.paidBy === "pre" ? `<span class="mt-proof">預繳（系統啟用前已收）</span>` : "") : prepay === u.id
+            ? `<span class="rt-pre">已預繳到 <input type="month" id="rtPreTo" value="${E(addM(month, 2))}" min="${E(month)}"> <button type="button" class="primary" data-rtpreok="${E(u.id)}">確定</button><button type="button" data-rtprecancel>取消</button></span>`
+            : `<button type="button" class="rt-prebtn" data-rtpre="${E(u.id)}">登記預繳</button>`}
+          ${(d.payProof || []).length ? `<span class="mt-proof">${d.paid ? "房客回報已繳" : "房客曾回報"}${d.paidDate ? "（" + E(d.paidDate.slice(5).replace("-", "/")) + "）" : ""}：${d.payProof.map((f, i) => `<a href="${E(f.id)}" target="_blank" rel="noopener">證明${d.payProof.length > 1 ? i + 1 : ""}</a>`).join("、")}${d.payNote ? `<small>${E(d.payNote)}</small>` : ""}</span>` : ""}</div>`; }).join("")
+        : `<p class="hint">這個月沒有需要收租的房間（房號要填月租金與租期）。</p>`}</section>`;
+    enhanceDates && enhanceDates(view);
+  }
+  view.addEventListener("change", async e => {
+    const t = e.target;
+    if (t.id === "rtMonth"){ if (/^\d{4}-\d{2}$/.test(t.value)){ month = t.value; draw(); } return; }
+    if (t.id === "rtProp"){ propF = t.value; draw(); return; }
+    if (t.id === "rtStart"){ await window.__fb.setDoc("settings/rent", { startMonth: t.value || "" }, true).catch(() => {}); toast(t.value ? `已設定從 ${zhYM(t.value)} 開始用系統收租` : "已取消開始月份"); return; }
+    if (t.dataset.rtpaid){
+      const u = units.find(x => x.id === t.dataset.rtpaid); if (!u) return;
+      const k = rentKey(u.id, month), ex = payOf(u), now = new Date().toISOString();
+      const d = { paid: t.checked, paidDate: t.checked ? (ex && ex.paidDate) || today() : "", ...(t.checked && !(ex && ex.paidBy === "tenant") ? { paidBy: "admin" } : {}), updatedAt: now };
+      try{ await window.__fb.setDoc("rentPays/" + k, ex ? d : { ...d, unitId: u.id, period: month, amount: +u.rent || 0, property: u.property, room: unitLabel(u), tenantName: (u.tenant || "") + (u.honor || ""), createdAt: now }, true);
+        toast(t.checked ? "已標記收款" : "已改為未收"); }catch(_){ toast("儲存失敗，請再試一次"); t.checked = !t.checked; }
+    }
+  });
+  view.addEventListener("click", async e => {
+    const pb = e.target.closest("button");
+    if (pb && pb.dataset.rtpre){ prepay = pb.dataset.rtpre; draw(); return; }
+    if (pb && pb.dataset.rtprecancel !== undefined){ prepay = ""; draw(); return; }
+    if (pb && pb.dataset.rtpreok){   // 預繳：把這個月到「已預繳到」的每個月都標成已收
+      const u = units.find(x => x.id === pb.dataset.rtpreok), to = $("rtPreTo").value; if (!u || !/^\d{4}-\d{2}$/.test(to) || to < month) return toast("請選擇預繳到哪個月");
+      pb.disabled = true; let n = 0; const now = new Date().toISOString();
+      for (let p = month; p <= to && n < 24; p = addM(p, 1)){ if (!coversM(u, p)) continue; const ex = pays.find(x => x.id === rentKey(u.id, p)); if (ex && ex.paid) continue;
+        await window.__fb.setDoc("rentPays/" + rentKey(u.id, p), { paid: true, paidDate: today(), paidBy: "pre", payNote: "預繳（系統啟用前已收）", updatedAt: now,
+          ...(ex ? {} : { unitId: u.id, period: p, amount: +u.rent || 0, property: u.property, room: unitLabel(u), tenantName: (u.tenant || "") + (u.honor || ""), createdAt: now }) }, true); n++; }
+      prepay = ""; toast(`已登記 ${n} 個月預繳`); draw(); return; }
+    const b = e.target.closest("[data-rtcopy]"); if (!b) return;
+    const l = due().filter(u => !(payOf(u) || {}).paid);
+    const txt = `【${Number(month.slice(5))}月租金未繳】\n` + l.map(u => `${shortProp(u.property)} ${u.room} ${(u.tenant || "") + (u.honor || "")}：${money(u.rent).replace("$", "")} 元${payDayTxt(u.payDay) ? "（" + payDayTxt(u.payDay) + "）" : ""}`).join("\n");
+    try{ await navigator.clipboard.writeText(txt); b.textContent = "已複製"; }catch(_){ b.textContent = "複製失敗"; }
+    setTimeout(() => b.textContent = "複製未繳名單", 1500);
+  });
+  window.__fb.watch("rentPays", l => { pays = l; draw(); });
+  db.doc("settings/rent").onSnapshot(d => { start = (d.exists && d.data().startMonth) || ""; window.__rentStart = start; if (window.__syncTenantRent) window.__syncTenantRent(); draw(); }, () => {});
+  afterRender(draw);
+  try{ if (localStorage.getItem("rl-view") === "rent") window.setView("rent"); }catch(_){}
 }
 
 /* ======================= 電表 ======================= */
@@ -653,7 +793,7 @@ function initAdmin(){
         return c && [nm(c.tenant && c.tenant.name), nm(c.tenant2 && c.tenant2.name)].includes(nm(u.tenant)) ? c.id : null;
       }).filter(Boolean));
       for (const c of signed){ const want = cur.has(c.id); if (!!c.shareTenant !== want) await window.__fb.setDoc("contracts/" + c.id, { shareTenant: want }, true); }
-      syncOwnerAccess();
+      syncOwnerAccess(); syncTenantRent();
     }catch(e){ console.warn("mirror", e); }
     finally{ mirrorBusy = false; }
   }
@@ -661,6 +801,14 @@ function initAdmin(){
   const ownerUnitIds = name => units.filter(u => (u.owner || "") === name || (!u.owner && (properties.find(p => p.name === u.property) || {}).owners?.length === 1 && properties.find(p => p.name === u.property).owners[0] === name)).map(u => u.id).sort();
   // 多位屋主（例如夫妻各自名下）的房號合在一起
   const namesUnitIds = names => [...new Set(names.flatMap(n => ownerUnitIds(n)))].sort();
+  // 房客帳號上放一份租金資訊（月租、繳費日、租期），房客頁面的「租金繳費」用
+  function syncTenantRent(){
+    accList.filter(a => a.role === "tenant").forEach(a => {
+      const info = {}; (a.unitIds || []).forEach(id => { const u = units.find(x => x.id === id); if (u) info[id] = { rent: +u.rent || 0, payDay: u.payDay || "", leaseStart: u.leaseStart || "", leaseEnd: u.leaseEnd || "", from: window.__rentStart || "" }; });
+      if (!same(info, a.rentInfo || {})) window.__fb.setDoc("access/" + a.id, { rentInfo: info }, true).catch(() => {});
+    });
+  }
+  window.__syncTenantRent = () => { if (typeof uLoaded !== "undefined" && uLoaded) syncTenantRent(); };
   function syncOwnerAccess(){
     if (typeof uLoaded === "undefined" || !uLoaded) return;
     accList.filter(a => a.role === "owner" && (a.ownerNames || a.ownerName)).forEach(a => {

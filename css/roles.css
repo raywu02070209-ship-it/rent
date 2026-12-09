@@ -190,3 +190,15 @@ body.role-owner .owners{display:none}
 .mt-proof{flex-basis:100%;font-size:13px;color:var(--ok,#2f7a45)}
 .mt-proof a{color:inherit;font-weight:700;margin:0 2px}
 .mt-proof small{margin-left:8px;color:var(--muted,#777)}
+.rt-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.rt-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.rt-sum>div{background:var(--surface,#fff);border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.rt-sum small{color:var(--muted,#777)}
+.rt-sum b{font-size:17px}
+.rt-sum b.ok{color:var(--ok,#2f7a45)}
+.rt-sum b.bad{color:var(--bad,#b03a2e)}
+.rt-copy{margin:0 0 10px}
+.rt-before{padding:10px 12px;border-radius:10px;background:var(--warn-soft,#f6ecd0);color:var(--warn,#9a6b00)}
+.rt-pre{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.rt-pre input{font:inherit;padding:4px 6px;border:1px solid var(--line,#ccc);border-radius:8px;background:var(--surface,#fff);color:inherit}
+.rt-prebtn{font-size:13px;padding:4px 10px}
