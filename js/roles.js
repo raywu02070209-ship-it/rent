@@ -303,6 +303,7 @@ function initTenantRent(acc){
   const periods = id => { const i = info()[id] || {}; if (!(i.rent > 0)) return [];
     const start = [ymOf(i.leaseStart) || addM(nowYM(), -2), addM(nowYM(), -11), i.from || ""].sort().pop(), out = [];
     for (let p = nowYM(); p >= start; p = addM(p, -1)){ if (coversM(i, p)) out.push(p); if (out.length >= 12) break; }
+    if (!out.length && i.from && i.from > nowYM() && coversM(i, i.from)) out.push(i.from);   // 系統還沒開始收租：先顯示第一期，可提早回報
     return out; };
   function draw(){
     const list = ids.flatMap(id => periods(id).map(p => ({ id, p, i: info()[id], d: pays.find(x => x.id === rentKey(id, p)) })));
@@ -1187,7 +1188,8 @@ function initAdmin(){
       const ns = a ? (a.ownerNames || [a.ownerName]) : [v.slice(5)];
       acc = { role: "owner", name: a ? (a.name || ns.join("、")) : ns[0], ownerNames: ns, unitIds: namesUnitIds(ns) };
     }
-    else { const u = units.find(x => x.id === $("pvUnit").value); if (!u) return; acc = { role: "tenant", name: u.tenant ? u.tenant + (u.honor || "") : "測試房客", phone: u.phone || "", unitIds: [u.id], rooms: { [u.id]: unitLabel(u) } }; }
+    else { const u = units.find(x => x.id === $("pvUnit").value); if (!u) return; acc = { role: "tenant", name: u.tenant ? u.tenant + (u.honor || "") : "測試房客", phone: u.phone || "", unitIds: [u.id], rooms: { [u.id]: unitLabel(u) },
+      rentInfo: { [u.id]: { rent: +u.rent || 0, payDay: u.payDay || "", leaseStart: u.leaseStart || "", leaseEnd: u.leaseEnd || "", from: window.__rentStart || "" } } }; }
     sessionStorage.setItem("rolePreview", JSON.stringify({ role: r, acc }));
     location.reload();
   };
