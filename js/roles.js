@@ -148,7 +148,7 @@ function initTenant(acc){
       el.innerHTML = `<h2>續約確認</h2>` + l.map(r => { const ans = r.status !== "asked" && editing !== r.id;
         return `<div class="tp-rn"><p>你的租約（${E(rooms[r.unitId] || r.room || "")}）將於 <b>${E(zhDate(r.leaseEnd))}</b> 到期，請問是否續約？</p>
         ${ans ? `<p class="tp-rn-ok">已回覆：<b>${E(RN[r.status] || r.status)}</b>${r.note ? `<br><small>${E(r.note)}</small>` : ""}</p><p class="tp-hint">${r.status === "yes" ? "管理人會再跟你聯絡續約與簽約時間。" : r.status === "talk" ? "管理人會再跟你聯絡。" : "管理人會再跟你確認退租事宜。"}</p><div class="tp-row"><button type="button" data-rnedit="${E(r.id)}">修改回覆</button></div>`
-          : `<label class="tp-f"><span>想補充的話（選填）</span><textarea data-rnnote="${E(r.id)}" rows="2" maxlength="300" placeholder="例：想續約一年；想談租金">${E(r.note || "")}</textarea></label>
+          : `<label class="tp-f"><span>想補充的話（選填）</span><textarea data-rnnote="${E(r.id)}" rows="2" maxlength="300" placeholder="例：想續約一年">${E(r.note || "")}</textarea></label>
           <div class="tp-rn-btns"><button type="button" class="tp-primary" data-rnans="yes" data-rnid="${E(r.id)}">我要續約</button><button type="button" data-rnans="talk" data-rnid="${E(r.id)}">想先聊聊</button><button type="button" data-rnans="no" data-rnid="${E(r.id)}">不續約</button></div>`}</div>`; }).join("");
     };
     $("tpRenew").addEventListener("click", async e => {
