@@ -313,8 +313,9 @@ function initTenantRent(acc){
   let pays = [], open = "", files = [], busy = false;
   const info = () => acc.rentInfo || {};
   const periods = id => { const i = info()[id] || {}; if (!(i.rent > 0)) return [];
-    const start = [ymOf(i.leaseStart) || addM(nowYM(), -2), addM(nowYM(), -11), i.from || ""].sort().pop(), out = [];
-    for (let p = nowYM(); p >= start; p = addM(p, -1)){ if (coversM(i, p) && isDueM(i, p)) out.push(p); if (out.length >= 12) break; }
+    const start = [ymOf(i.leaseStart) || addM(nowYM(), -2), addM(nowYM(), -11)].sort().pop(), out = [];
+    // 一期的最後一個月落在「開始用系統收租」之後就要收（例如 12 月起的季繳涵蓋 12～2 月，系統 1 月開始也要收這期）
+    for (let p = nowYM(); p >= start; p = addM(p, -1)){ if (coversM(i, p) && isDueM(i, p) && (!i.from || addM(p, cycAt(i, p) - 1) >= i.from)) out.push(p); if (out.length >= 12) break; }
     if (!out.length && i.from && i.from > nowYM()){ for (let p = i.from, k = 0; k < 12; p = addM(p, 1), k++) if (coversM(i, p) && isDueM(i, p)){ out.push(p); break; } }   // 系統還沒開始收租：先顯示第一期，可提早回報
     return out; };
   function draw(){
@@ -375,7 +376,7 @@ function initRent(){
   window.setView = function(v){ origSetView(v); view.hidden = v !== "rent"; tab.setAttribute("aria-selected", v === "rent"); if (v === "rent") draw(); };
   tab.onclick = () => window.setView("rent");
   const rented = u => window.__rented ? window.__rented(u) : !!u.tenant;
-  const due = () => (start && month < start) ? [] : units.filter(u => rented(u) && +u.rent > 0 && coversM(u, month) && isDueM(u, month) && (!propF || u.property === propF))
+  const due = () => units.filter(u => rented(u) && +u.rent > 0 && coversM(u, month) && isDueM(u, month) && (!start || addM(month, cycAt(u, month) - 1) >= start) && (!propF || u.property === propF))
     .sort((a, b) => String(a.property).localeCompare(String(b.property)) || String(a.room).localeCompare(String(b.room), "zh-Hant", { numeric: true }));
   const payOf = u => pays.find(x => x.id === rentKey(u.id, month));
   function draw(){
@@ -386,7 +387,7 @@ function initRent(){
         <label class="field"><span>月份</span><input type="month" id="rtMonth" value="${E(month)}"></label>
         <label class="field"><span>物件</span><select id="rtProp"><option value="">全部物件</option>${ps.map(p => `<option ${p === propF ? "selected" : ""}>${E(p)}</option>`).join("")}</select></label>
         <label class="field"><span>從哪個月開始用系統收租</span><input type="month" id="rtStart" value="${E(start)}"></label></div>
-      ${start && month < start ? `<p class="hint rt-before">${E(zhYM(month))}在系統開始收租（${E(zhYM(start))}）之前，不列入應收；之前的租金照你原本的方式記錄即可。</p>` : ""}
+      ${start && month < start && !l.length ? `<p class="hint rt-before">${E(zhYM(month))}在系統開始收租（${E(zhYM(start))}）之前，不列入應收；之前的租金照你原本的方式記錄即可。</p>` : ""}
       <div class="rt-sum"><div><small>應收</small><b>${l.length} 間・${E(money(sum(l)))}</b></div><div><small>已收</small><b class="ok">${got.length} 間・${E(money(sum(got)))}</b></div><div><small>未收</small><b class="bad">${l.length - got.length} 間・${E(money(sum(l) - sum(got)))}</b></div></div>
       <p class="hint">房客匯款後會在自己的頁面勾選已繳並上傳匯款截圖，這裡會自動變成已收款。收到現金或要更正時，直接勾選或取消「已收款」。</p>
       ${l.length - got.length ? `<div class="rt-copy"><button type="button" data-rtcopy>複製未繳名單</button></div>` : ""}
@@ -464,7 +465,7 @@ function initReport(acc){
     const [a, b] = range(), ms = months(a, b), us = myUnits().filter(u => u.property === p).sort((x, y) => String(x.room).localeCompare(String(y.room), "zh-Hant", { numeric: true }));
     const from = (us.find(u => u.rentFrom) || {}).rentFrom || window.__rentStart || "";
     const rentRows = us.filter(u => +u.rent > 0).map(u => {
-      const due = ms.filter(m => coversM(u, m) && isDueM(u, m) && (!from || m >= from) && (u.tenant || u.occ === "rented"));
+      const due = ms.filter(m => coversM(u, m) && isDueM(u, m) && (!from || addM(m, cycAt(u, m) - 1) >= from) && (u.tenant || u.occ === "rented"));
       const paidM = due.filter(m => (rentPays.find(x => x.id === rentKey(uid(u), m)) || {}).paid);
       const amtOf = ms2 => ms2.reduce((t, m) => t + n0(billAmt(u, m)), 0);
       return { u, due, paidM, amt: n0(billAmt(u, due[due.length - 1] || ms[0])), dueAmt: amtOf(due), paidAmt: amtOf(paidM) }; }).filter(r => r.due.length);
