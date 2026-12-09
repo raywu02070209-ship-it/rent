@@ -382,6 +382,7 @@ function initMeter(){
     else if (e.target.id === "mtDate"){ view.dataset.date = e.target.value; }
     else if (e.target.id === "mtDefRate"){ const r = num(e.target.value); if (r != null){ await window.__fb.setDoc("settings/meter", { rate: r }, true); toast("已更新預設電費"); } }
     else if (e.target.dataset.mmode){ await window.__fb.setDoc("units/" + e.target.dataset.mmode, { meter: { modeSel: e.target.value } }, true); toast(e.target.value === "split" ? "已改為 110V／220V 分開抄" : "已改為單一電表"); }
+    else if (e.target.dataset.sumdate !== undefined){ sumDate = e.target.value; const box = e.target.closest(".mt-sum"); box.querySelector("pre").textContent = sumText(sumDate); }
     else if (e.target.dataset.price){ await window.__fb.setDoc("units/" + e.target.dataset.price, { meter: { price: e.target.value } }, true); toast("已更新這間的計費方式"); }
     else if (e.target.dataset.paid){ await window.__fb.setDoc("meterReads/" + e.target.dataset.paid, { paid: e.target.checked, paidDate: e.target.checked ? today() : "" }, true); }
   });
@@ -389,6 +390,7 @@ function initMeter(){
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.psave) return save(b, b.dataset.psave);
     if (b.id === "mtShowUnpaid"){ $("mtHist").scrollIntoView({ behavior: "smooth" }); return; }
+    if (b.dataset.copy === "sum"){ copyText(sumText(sumDate), b); return; }
     if (b.dataset.copy){ copyText(b.dataset.copy === "all" ? lastSaved.map(msg).join("\n\n") : msg(reads.find(r => r.id === b.dataset.copy) || lastSaved.find(r => r.id === b.dataset.copy)), b); return; }
     if (b.dataset.medit){   // 修改已儲存的抄表（日期、度數、電價打錯時）
       const r = reads.find(x => x.id === b.dataset.medit); if (!r) return;
@@ -482,11 +484,37 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     const sec = [...view.querySelectorAll(".mt-prop[data-sec]")].find(x => x.dataset.sec === lastProp);
     (sec ? sec.querySelector(".mt-bar") || sec : view.querySelector(".mt-prop") || view).after(box); if (!quiet) box.scrollIntoView({ behavior: "smooth" });
   }
+  // 電費總表：選一個抄表日期，把那天所有房間的電費整理成一段可以複製的文字
+  let sumDate = "";
+  function sumText(date){
+    const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
+    const l = reads.filter(r => r.date === date && shownUnits.has(r.unitId));
+    if (!l.length) return "";
+    const mo = Number(String(date).split("-")[1]) || "";
+    const byP = {}; l.forEach(r => (byP[r.property] ||= []).push(r));
+    let out = `【${mo ? mo + "月" : ""}電費總表】\n抄表日期：${zhDate(date)}`, tot = 0, kwh = 0;
+    Object.keys(byP).sort().forEach(p => {
+      const rs = sortUnits(byP[p].map(r => ({ ...r }))), sub = rs.reduce((a, r) => a + (r.amount || 0), 0);
+      out += `\n\n${shortProp(p)}`;
+      rs.forEach(r => { out += `\n${r.room}${r.tenant ? " " + r.tenant : ""}：${fmtN(r.kwh)} 度 × ${r.rate} 元 = ${money(r.amount).replace("$", "")} 元${r.paid ? "（已收）" : ""}`; kwh += r.kwh || 0; });
+      if (Object.keys(byP).length > 1) out += `\n小計 ${rs.length} 間，${money(sub).replace("$", "")} 元`;
+      tot += sub;
+    });
+    out += `\n\n合計 ${l.length} 間，用電 ${fmtN(kwh)} 度，電費 ${money(tot).replace("$", "")} 元`;
+    return out;
+  }
+  function sumBox(){
+    const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
+    const dates = [...new Set(reads.filter(r => shownUnits.has(r.unitId)).map(r => r.date))].filter(Boolean).sort().reverse();
+    if (!dates.length) return "";
+    if (!dates.includes(sumDate)) sumDate = dates[0];
+    return `<div class="mt-sum"><div class="mt-sum-h"><b>電費總表</b><label>抄表日期 <select data-sumdate>${dates.map(d => `<option value="${E(d)}" ${d === sumDate ? "selected" : ""}>${E(zhDate(d))}</option>`).join("")}</select></label><button type="button" class="primary" data-copy="sum">複製總表</button></div><pre>${E(sumText(sumDate))}</pre></div>`;
+  }
   function histHTML(){
     const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
     const l = reads.filter(r => shownUnits.has(r.unitId)).sort((a, b) => String(b.date + b.createdAt).localeCompare(String(a.date + a.createdAt))).slice(0, 60);
     if (!l.length) return `<h3>抄表紀錄</h3><p class="hint">還沒有抄表紀錄。</p>`;
-    return `<h3>抄表紀錄</h3>` + l.map(r => `<div class="mt-hrow${r.paid ? " paid" : ""}">
+    return `<h3>抄表紀錄</h3>` + sumBox() + l.map(r => `<div class="mt-hrow${r.paid ? " paid" : ""}">
       <span class="mt-hd">${E(zhDate(r.date))}</span><b>${E(shortProp(r.property))} ${E(r.room)}</b><span>${E(r.tenant || "")}</span>
       <span class="mt-hk">${fmtN(r.kwh)} 度・${money(r.amount)}${r.rateType === "avg" && r.billMonth ? `<small>（${E(ymZhM(r.billMonth))}帳單均價 ${E(r.rate)}）</small>` : ""}</span>
       <label class="mt-paid"><input type="checkbox" data-paid="${E(r.id)}" ${r.paid ? "checked" : ""}> 已收款</label>
