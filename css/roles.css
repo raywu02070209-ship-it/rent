@@ -286,3 +286,8 @@ body.pw-has-sheet{padding-bottom:150px}
 @keyframes pwBounceC{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,12px)}}
 .pw-em{color:#b03a2e;font-weight:600}
 .pw-sheet:has([data-pw=install]){border:2px solid #2b5d52}
+.pw-bubble{text-align:left}
+.pw-bubble ol{margin:0;padding-left:1.4em;font-size:17px}
+.pw-bubble li{margin:2px 0}
+.pw-hint{margin:8px 0 0;font-size:13px;font-weight:400;line-height:1.5;opacity:.75}
+.pw-bubble small{text-align:center}

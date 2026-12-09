@@ -44,28 +44,31 @@
   }
   // iPhone／iPad：Apple 不讓網頁直接加到主畫面，改用箭頭直接指著要按的按鈕
   const iosVer = +((ua.match(/Version\/(\d+)/) || [])[1] || 0);
-  const isCriOS = /CriOS|FxiOS|EdgiOS/.test(ua), isPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const isCriOS = /CriOS|EdgiOS/.test(ua), isPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const pointer = document.createElement("div"); pointer.className = "pw-point"; pointer.hidden = true;
   pointer.addEventListener("click", () => { pointer.hidden = true; });
-  function guideIOS(){
+  const ICON_MENU = `<svg viewBox="0 0 24 24" class="pw-ic" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+  const isSamsung = /SamsungBrowser/i.test(ua);
+  // 箭頭指著要按的按鈕＋編號步驟
+  function showPointer(pos, steps, hint){
     mount(); if (!pointer.isConnected) document.body.append(pointer);
     hideSheet();
-    // 箭頭位置：iPad、iPhone 的 Chrome → 右上角；iOS 26 以後的 Safari → 右下角「⋯」；其他 Safari → 下方中間「分享」
-    const pos = isPad || isCriOS ? "tr" : iosVer >= 26 ? "br" : "bc";
-    const steps = isCriOS ? `點右上角的 ${ICON_SHARE} →「檢視較多」→「加入主畫面」`   // iPhone 的 Chrome 要先點「檢視較多」
-      : pos === "br" ? `點右下角 ${ICON_MORE} → ${ICON_SHARE}分享 →「加入主畫面」`
-      : `點${pos === "tr" ? "右上角" : "下面"}的 ${ICON_SHARE} → 選「加入主畫面」`;
     pointer.className = "pw-point pw-" + pos;
-    pointer.innerHTML = `<div class="pw-bubble">${steps}<small>點畫面任何地方關閉</small></div><div class="pw-arrow">${pos === "tr" ? "↑" : "↓"}</div>`;
+    pointer.innerHTML = `<div class="pw-bubble"><ol>${steps.map(t => `<li>${t}</li>`).join("")}</ol>${hint ? `<p class="pw-hint">${hint}</p>` : ""}<small>點畫面任何地方關閉</small></div><div class="pw-arrow">${pos === "tr" ? "↑" : "↓"}</div>`;
     pointer.hidden = false;
   }
+  function guideIOS(){
+    const add = "點「加入主畫面」", done = "右上角點「新增」";
+    const more = "沒看到「加入主畫面」：點「檢視較多」，或拉到最下面點「編輯動作」把它加進來";
+    if (isCriOS) return showPointer("tr", [`點右上角的 ${ICON_SHARE}`, "點「檢視較多」", add, done]);
+    if (isPad) return showPointer("tr", [`點右上角的 ${ICON_SHARE}`, add, done], more);
+    if (iosVer >= 26) return showPointer("br", [`點右下角的 ${ICON_MORE}`, `點 ${ICON_SHARE}「分享」`, "往下滑，" + add, done],
+      `如果畫面下方直接有 ${ICON_SHARE}，點它也可以。` + more);
+    showPointer("bc", [`點下面的 ${ICON_SHARE}`, "往下滑，" + add, done], more);
+  }
   function guideAndroid(){
-    openModal(`<h3>加到主畫面（Android）</h3>
-      <ol class="pw-steps">
-        <li>點 Chrome 右上角的 ${ICON_DOTS_V}</li>
-        <li>點「加到主畫面」或「安裝應用程式」</li>
-        <li>按「安裝」或「新增」，桌面就會出現「${E(appName())}」的圖示</li>
-      </ol>`);
+    if (isSamsung) return showPointer("br", [`點右下角的 ${ICON_MENU}`, "點「新增頁面至」", "選「主螢幕」，再按「新增」"]);
+    showPointer("tr", [`點右上角的 ${ICON_DOTS_V}`, "點「加到主畫面」或「安裝應用程式」", "按「安裝」"]);
   }
   async function install(){
     if (inApp) return guideInApp();
