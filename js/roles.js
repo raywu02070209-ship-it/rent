@@ -258,7 +258,10 @@ function initMeter(){
   const latestContract = u => contracts.filter(c => c.unitId === u.id && c.status === "signed").sort((a, b) => String(b.signDate || "").localeCompare(String(a.signDate || "")))[0];
   function setup(u){
     const c = latestContract(u), m = u.meter || {};
-    const mode = (c && c.elecMode === "self") || m.mode === "self" ? "self" : ((c && c.meterMode === "split") || m.mode === "split" ? "split" : "single");
+    // 電表型式：抄表頁直接選的（modeSel）優先，其次依合約／房號設定
+    const mode = (c && c.elecMode === "self") || m.mode === "self" ? "self"
+      : (m.modeSel === "split" || m.modeSel === "single") ? m.modeSel
+      : ((c && c.meterMode === "split") || m.mode === "split" ? "split" : "single");
     // 計費方式：有簽約就照合約；系統裡沒有合約的房間，用房號上自己選的方式
     const avg = c ? c.elecMode === "avg" : m.price === "avg";
     const rate = avg ? "" : (num(c && c.elecRate) ?? num(meterCfg.rate) ?? 5);
@@ -341,7 +344,7 @@ function initMeter(){
     const how = fromContract ? `<span class="mt-how">依合約：${avg ? "台電平均電價" : `每度 ${E(rate)} 元`}</span>`
       : `<label class="mt-how">系統沒有這間的合約，計費方式：<select data-price="${E(u.id)}"><option value="fixed" ${avg ? "" : "selected"}>每度固定</option><option value="avg" ${avg ? "selected" : ""}>台電平均電價</option></select></label>`;
     return `<div class="mt-row" data-uid="${E(u.id)}" data-mode="${mode}" data-prop="${E(u.property)}"${avg ? ' data-avg="1"' : ""}>
-      <div class="mt-h"><b>${E(u.room)}</b>${tenant}<span class="mt-mode">${mode === "split" ? "110V／220V 分開" : "單一電表"}</span></div>
+      <div class="mt-h"><b>${E(u.room)}</b>${tenant}<label class="mt-mode">電表：<select data-mmode="${E(u.id)}" aria-label="${E(u.room)} 電表型式"><option value="single" ${mode === "split" ? "" : "selected"}>單一電表</option><option value="split" ${mode === "split" ? "selected" : ""}>110V／220V 分開</option></select></label></div>
       ${keys.map(([k, lb]) => `<div class="mt-in">
         ${lb ? `<span class="mt-lb">${lb}</span>` : ""}
         <label><small>上次</small><input data-prev="${k}" inputmode="decimal" value="${pv.v[k] ?? ""}" placeholder="上次度數"></label>
@@ -375,6 +378,7 @@ function initMeter(){
     if (e.target.id === "mtProp"){ propFilter = e.target.value; view.dataset.date = $("mtDate").value; draw(); }
     else if (e.target.id === "mtDate"){ view.dataset.date = e.target.value; }
     else if (e.target.id === "mtDefRate"){ const r = num(e.target.value); if (r != null){ await window.__fb.setDoc("settings/meter", { rate: r }, true); toast("已更新預設電費"); } }
+    else if (e.target.dataset.mmode){ await window.__fb.setDoc("units/" + e.target.dataset.mmode, { meter: { modeSel: e.target.value } }, true); toast(e.target.value === "split" ? "已改為 110V／220V 分開抄" : "已改為單一電表"); }
     else if (e.target.dataset.price){ await window.__fb.setDoc("units/" + e.target.dataset.price, { meter: { price: e.target.value } }, true); toast("已更新這間的計費方式"); }
     else if (e.target.dataset.paid){ await window.__fb.setDoc("meterReads/" + e.target.dataset.paid, { paid: e.target.checked, paidDate: e.target.checked ? today() : "" }, true); }
   });

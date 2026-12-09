@@ -164,3 +164,4 @@ body.role-owner .owners{display:none}
 .mt-hek{display:flex;align-items:flex-end;gap:6px}
 .mt-heres{flex:1 0 100%;font-weight:600}
 .mt-heres.bad{color:#b42318}
+.mt-mode select{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line,#ccc);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#111)}
