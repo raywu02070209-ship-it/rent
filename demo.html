@@ -82,7 +82,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261209u">
+<link rel="stylesheet" href="css/roles.css?v=20261209v">
 <title>【示範】套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -843,6 +843,7 @@ fieldset.grp .full{grid-column:1/-1}
       <label class="field"><span>磁扣押金（元）</span><input id="u_keyDeposit" type="number" inputmode="numeric" min="0" step="1" placeholder="沒收可留空"></label>
       <label class="field"><span>緊急聯絡人</span><input id="u_emergency" placeholder="姓名／電話，選填"></label>
       <label class="field"><span>繳租日</span><input id="u_payDay" placeholder="例：每月 5 號"></label>
+      <label class="field"><span>繳租週期</span><select id="u_payCycle"><option value="1">每月繳</option><option value="2">每兩個月繳</option><option value="3">每季繳（3 個月）</option><option value="6">半年繳</option><option value="12">一年繳</option></select></label>
       <label class="field full"><span>備註</span><textarea id="u_note" placeholder="房型、家電設備、房客習慣、門禁卡號…"></textarea></label>
     </div>
     <p class="err" id="uErr" hidden></p>
@@ -1606,7 +1607,7 @@ $("fSearch").oninput = e => { filter.q = e.target.value; render(); };
 // 出租狀態：房號上手動選的優先，沒選就看有沒有填房客
 const rented = u => u.occ==="rented" ? true : u.occ==="vacant" ? false : !!u.tenant;
 window.__rented = rented;
-const UF = ["property","room","floor","owner","occ","tenant","honor","phone","tenantEmail","tenant2","honor2","phone2","tenantEmail2","leaseStart","leaseEnd","rent","deposit","keyDeposit","emergency","payDay","note"];
+const UF = ["property","room","floor","owner","occ","tenant","honor","phone","tenantEmail","tenant2","honor2","phone2","tenantEmail2","leaseStart","leaseEnd","rent","deposit","keyDeposit","emergency","payDay","payCycle","note"];
 function openUnit(id){
   if (!canWrite){ toast("你目前只能檢視，無法新增或修改"); return; }
   uEditing = id ? units.find(u=>u.id===id) : null; uConfirmDel = false;
@@ -3529,16 +3530,16 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261209u"></script>
+<script src="js/roles.js?v=20261209v"></script>
 <script type="module">
-import "./js/demo/fb-demo.js?v=20261209u";
+import "./js/demo/fb-demo.js?v=20261209v";
 document.getElementById("authLoading").hidden = true;
 </script>
 <div id="updBar" class="upd-bar" hidden role="status"><span>系統有新版本</span><button type="button" id="updBtn">點這裡更新</button><button type="button" id="updLater" aria-label="稍後再說">稍後</button></div>
 <script>
 // 新版提醒：定期抓最新的 index.html 比對版本號，有新版就在上方提示，一按就載入新版（不用再手動清快取）
 (function(){
-  var V = "20261209u";
+  var V = "20261209v";
   if (/demo\.html/.test(location.pathname)) return;
   var shown = false, snoozeUntil = 0;
   function check(){
