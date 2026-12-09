@@ -284,3 +284,5 @@ body.pw-has-sheet{padding-bottom:150px}
 @keyframes pwBounce{0%,100%{margin-bottom:0;margin-top:0}50%{margin-bottom:-12px;margin-top:-12px}}
 .pw-bc .pw-arrow{animation-name:pwBounceC}
 @keyframes pwBounceC{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,12px)}}
+.pw-em{color:#b03a2e;font-weight:600}
+.pw-sheet:has([data-pw=install]){border:2px solid #2b5d52}

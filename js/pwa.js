@@ -125,15 +125,15 @@
         <p class="pw-msg" hidden></p><div class="pw-act"><button type="button" data-pw="later">以後再說</button><button type="button" class="pw-primary" data-pw="push">開啟通知</button></div>`);
     }
     if (canInstall() && !snoozed("rl-inst-snooze")){
-      return showSheet("install", `<div class="pw-row"><img src="${E(root)}icon-192.png" alt=""><div><b>加到手機桌面</b><p>${isIOS && signed && pushReady() ? "加到桌面後才能收到通知，" : ""}下次點桌面圖示就能直接開啟「${E(appName())}」。</p></div></div>
-        <div class="pw-act"><button type="button" data-pw="later">以後再說</button><button type="button" class="pw-primary" data-pw="install">加到桌面</button></div>`);
+      return showSheet("install", `<div class="pw-row"><img src="${E(root)}icon-192.png" alt=""><div><b>請務必加到手機桌面</b><p>加到桌面後才能收到<span class="pw-em">${({ admin: "房客報修、簽約、繳費回報", owner: "重要消息" })[window.__authRole] || "報修進度、電費帳單、繳費提醒"}</span>等通知，之後點桌面圖示就能直接開啟。</p></div></div>
+        <div class="pw-act"><button type="button" data-pw="later">稍後</button><button type="button" class="pw-primary" data-pw="install">馬上加到桌面</button></div>`);
     }
   }
   sheet.addEventListener("click", e => {
     const b = e.target.closest("[data-pw]"); if (!b) return;
     if (b.dataset.pw === "install") return install();
     if (b.dataset.pw === "push") return enablePush(b);
-    if (b.dataset.pw === "later"){ snooze(sheetKind === "push" ? "rl-push-snooze" : "rl-inst-snooze", sheetKind === "push" ? 7 : 14); hideSheet(); setTimeout(maybeShow, 400); }
+    if (b.dataset.pw === "later"){ snooze(sheetKind === "push" ? "rl-push-snooze" : "rl-inst-snooze", sheetKind === "push" ? 3 : 1); hideSheet(); setTimeout(maybeShow, 400); }
   });
 
   window.addEventListener("rl-signed-in", () => {
