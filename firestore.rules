@@ -50,6 +50,12 @@ service cloud.firestore {
     // 續約詢問：管理員建立；房客只能看自己房號的，並回覆要不要續約
     match /renewals/{id} {
       allow read: if hasRole('tenant') && myUnit(resource.data.unitId);
+      // 租約剩 60 天自動出現的續約確認：房客可以直接建立回覆（文件代號＝房號_到期日）
+      allow create: if hasRole('tenant') && myUnit(request.resource.data.unitId)
+        && id == request.resource.data.unitId + '_' + request.resource.data.leaseEnd
+        && request.resource.data.status in ['yes', 'no', 'talk']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.keys().hasOnly(['unitId', 'room', 'leaseEnd', 'tenantName', 'status', 'note', 'answeredAt', 'answeredBy', 'createdAt']);
       allow update: if hasRole('tenant') && myUnit(resource.data.unitId)
         && request.resource.data.status in ['yes', 'no', 'talk']
         && request.resource.data.note is string && request.resource.data.note.size() <= 300

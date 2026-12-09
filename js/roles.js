@@ -140,33 +140,34 @@ function initTenant(acc){
   };
 
   // 續約詢問：管理人推播詢問後，房客在這裡回覆
-  { let rns = [], editing = "";
+  { let rns = [], editing = "", lastList = [];
     const RN = { yes: "我要續約", no: "不續約", talk: "想先聊聊" };
     const drawRenew = () => {
-      const el = $("tpRenew"), l = rns.filter(r => r.status && String(r.leaseEnd) >= addDays(today(), -30)).sort((a, b) => String(a.leaseEnd).localeCompare(String(b.leaseEnd)));
-      if (!l.length && window.__preview){   // 管理員預覽：還沒詢問時先顯示範例，讓你看房客會看到什麼
-        const ri = acc.rentInfo || {}, u = ids.find(i => ri[i] && ri[i].leaseEnd && ri[i].leaseEnd >= today() && ri[i].leaseEnd <= addDays(today(), 60));
-        el.hidden = !u; if (!u) return;
-        el.innerHTML = `<h2>續約確認</h2><p class="tp-pv">預覽：這是範例。在首頁「60 天內租約到期」按「推播詢問續約」後，房客才會看到這張卡片。</p><div class="tp-rn"><p>你的租約（${E(rooms[u] || "")}）將於 <b>${E(zhDate(ri[u].leaseEnd))}</b> 到期，請問是否續約？</p>
-          <label class="tp-f"><span>想補充的話（選填）</span><textarea rows="2" placeholder="例：想續約一年" disabled></textarea></label>
-          <div class="tp-rn-btns"><button type="button" class="tp-primary" disabled>我要續約</button><button type="button" disabled>想先聊聊</button><button type="button" disabled>不續約</button></div></div>`;
-        return; }
+      const el = $("tpRenew"), ri = acc.rentInfo || {}, pv = !!window.__preview;
+      // 租約剩 60 天內就自動出現（還沒被詢問過也會出現），已有詢問紀錄的用紀錄
+      const auto = ids.filter(i => ri[i] && /^\d{4}-\d{2}-\d{2}$/.test(ri[i].leaseEnd || "") && ri[i].leaseEnd >= today() && ri[i].leaseEnd <= addDays(today(), 60))
+        .map(i => ({ id: i + "_" + ri[i].leaseEnd, unitId: i, leaseEnd: ri[i].leaseEnd, status: "asked", _new: true }))
+        .filter(x => !rns.some(r => r.id === x.id));
+      const l = rns.filter(r => r.status && String(r.leaseEnd) >= addDays(today(), -30)).concat(auto).sort((a, b) => String(a.leaseEnd).localeCompare(String(b.leaseEnd)));
       el.hidden = !l.length; if (!l.length) return;
-      el.innerHTML = `<h2>續約確認</h2>` + l.map(r => { const ans = r.status !== "asked" && editing !== r.id;
+      el.innerHTML = `<h2>續約確認</h2>${pv ? `<p class="tp-pv">預覽：房客看到的就是這張卡片，預覽時按鈕不會送出。</p>` : ""}` + l.map(r => { const ans = r.status !== "asked" && editing !== r.id;
         return `<div class="tp-rn"><p>你的租約（${E(rooms[r.unitId] || r.room || "")}）將於 <b>${E(zhDate(r.leaseEnd))}</b> 到期，請問是否續約？</p>
         ${ans ? `<p class="tp-rn-ok">已回覆：<b>${E(RN[r.status] || r.status)}</b>${r.note ? `<br><small>${E(r.note)}</small>` : ""}</p><p class="tp-hint">${r.status === "yes" ? "管理人會再跟你聯絡續約與簽約時間。" : r.status === "talk" ? "管理人會再跟你聯絡。" : "管理人會再跟你確認退租事宜。"}</p><div class="tp-row"><button type="button" data-rnedit="${E(r.id)}">修改回覆</button></div>`
           : `<label class="tp-f"><span>想補充的話（選填）</span><textarea data-rnnote="${E(r.id)}" rows="2" maxlength="300" placeholder="例：想續約一年">${E(r.note || "")}</textarea></label>
-          <div class="tp-rn-btns"><button type="button" class="tp-primary" data-rnans="yes" data-rnid="${E(r.id)}">我要續約</button><button type="button" data-rnans="talk" data-rnid="${E(r.id)}">想先聊聊</button><button type="button" data-rnans="no" data-rnid="${E(r.id)}">不續約</button></div>`}</div>`; }).join("");
+          <div class="tp-rn-btns"><button type="button" class="tp-primary" data-rnans="yes" data-rnid="${E(r.id)}" ${pv ? "disabled" : ""}>我要續約</button><button type="button" data-rnans="talk" data-rnid="${E(r.id)}" ${pv ? "disabled" : ""}>想先聊聊</button><button type="button" data-rnans="no" data-rnid="${E(r.id)}" ${pv ? "disabled" : ""}>不續約</button></div>`}</div>`; }).join("");
+      lastList = l;
     };
     $("tpRenew").addEventListener("click", async e => {
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.rnedit){ editing = b.dataset.rnedit; drawRenew(); return; }
       if (!b.dataset.rnans) return;
-      const r = rns.find(x => x.id === b.dataset.rnid); if (!r) return;
+      const r = lastList.find(x => x.id === b.dataset.rnid); if (!r || window.__preview) return;
       const note = (($("tpRenew").querySelector(`[data-rnnote="${CSS.escape(r.id)}"]`) || {}).value || "").trim().slice(0, 300);
       b.disabled = true;
       try{
-        await window.__fb.setDoc("renewals/" + r.id, { status: b.dataset.rnans, note, answeredAt: nowISO(), answeredBy: acc.name || "" }, true);
+        const ansD = { status: b.dataset.rnans, note, answeredAt: nowISO(), answeredBy: acc.name || "" };
+        if (r._new) await window.__fb.setDoc("renewals/" + r.id, { ...ansD, unitId: r.unitId, room: rooms[r.unitId] || "", leaseEnd: r.leaseEnd, tenantName: acc.name || "", createdAt: nowISO() });   // 還沒被詢問過：直接建立回覆
+        else await window.__fb.setDoc("renewals/" + r.id, ansD, true);
         editing = ""; toast("已送出回覆，謝謝！");
         const room = rooms[r.unitId] || r.room || "";
         notifyAdmin("renew", `【續約回覆】${room} ${acc.name || ""}：${RN[b.dataset.rnans]}`, [`房客回覆續約詢問：`, `房號：${room}　房客：${acc.name || ""}`, `租約到期：${zhDate(r.leaseEnd)}`, `回覆：${RN[b.dataset.rnans]}`, ...(note ? [`補充：${note}`] : [])]);
