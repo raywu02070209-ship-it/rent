@@ -382,6 +382,7 @@ function initMeter(){
     else if (e.target.id === "mtDate"){ view.dataset.date = e.target.value; }
     else if (e.target.id === "mtDefRate"){ const r = num(e.target.value); if (r != null){ await window.__fb.setDoc("settings/meter", { rate: r }, true); toast("已更新預設電費"); } }
     else if (e.target.dataset.mmode){ await window.__fb.setDoc("units/" + e.target.dataset.mmode, { meter: { modeSel: e.target.value } }, true); toast(e.target.value === "split" ? "已改為 110V／220V 分開抄" : "已改為單一電表"); }
+    else if (e.target.dataset.sumprop !== undefined){ sumProp = e.target.value; const box = e.target.closest(".mt-sum"); box.outerHTML = sumBox(); }
     else if (e.target.dataset.sumdate !== undefined){ sumDate = e.target.value; const box = e.target.closest(".mt-sum"); box.querySelector("pre").textContent = sumText(sumDate); }
     else if (e.target.dataset.price){ await window.__fb.setDoc("units/" + e.target.dataset.price, { meter: { price: e.target.value } }, true); toast("已更新這間的計費方式"); }
     else if (e.target.dataset.paid){ await window.__fb.setDoc("meterReads/" + e.target.dataset.paid, { paid: e.target.checked, paidDate: e.target.checked ? today() : "" }, true); }
@@ -485,9 +486,10 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     (sec ? sec.querySelector(".mt-bar") || sec : view.querySelector(".mt-prop") || view).after(box); if (!quiet) box.scrollIntoView({ behavior: "smooth" });
   }
   // 電費總表：選一個抄表日期，把那天所有房間的電費整理成一段可以複製的文字
-  let sumDate = "";
+  let sumDate = "", sumProp = null;   // sumProp：總表自己選的物件（null＝跟著上方物件篩選）
+  const sumP = () => sumProp ?? propFilter;
   function sumText(date){
-    const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
+    const sp = sumP(), shownUnits = new Set(units.filter(u => !sp || u.property === sp).map(u => u.id));
     const l = reads.filter(r => r.date === date && shownUnits.has(r.unitId));
     if (!l.length) return "";
     const mo = Number(String(date).split("-")[1]) || "";
@@ -507,11 +509,13 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     return out;
   }
   function sumBox(){
-    const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
+    const rp = [...new Set(reads.map(r => r.property))].filter(p => units.some(u => u.property === p)).sort();
+    if (sumP() && !rp.includes(sumP())) sumProp = "";
+    const sp = sumP(), shownUnits = new Set(units.filter(u => !sp || u.property === sp).map(u => u.id));
     const dates = [...new Set(reads.filter(r => shownUnits.has(r.unitId)).map(r => r.date))].filter(Boolean).sort().reverse();
-    if (!dates.length) return "";
-    if (!dates.includes(sumDate)) sumDate = dates[0];
-    return `<div class="mt-sum"><div class="mt-sum-h"><b>電費總表</b><label>抄表日期 <select data-sumdate>${dates.map(d => `<option value="${E(d)}" ${d === sumDate ? "selected" : ""}>${E(zhDate(d))}</option>`).join("")}</select></label><button type="button" class="primary" data-copy="sum">複製總表</button></div><pre>${E(sumText(sumDate))}</pre></div>`;
+    if (!rp.length) return "";
+    if (!dates.includes(sumDate)) sumDate = dates[0] || "";
+    return `<div class="mt-sum"><div class="mt-sum-h"><b>電費總表</b><label>物件 <select data-sumprop><option value="">全部物件</option>${rp.map(p => `<option value="${E(p)}" ${p === sp ? "selected" : ""}>${E(shortProp(p))}</option>`).join("")}</select></label><label>抄表日期 <select data-sumdate>${dates.map(d => `<option value="${E(d)}" ${d === sumDate ? "selected" : ""}>${E(zhDate(d))}</option>`).join("")}</select></label><button type="button" class="primary" data-copy="sum">複製總表</button></div><pre>${E(sumText(sumDate) || "這個物件還沒有抄表紀錄。")}</pre></div>`;
   }
   function histHTML(){
     const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
