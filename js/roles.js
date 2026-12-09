@@ -114,7 +114,9 @@ function initTenant(acc){
     list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     $("tpList").innerHTML = list.length ? list.map(r => `<div class="tp-req">
       <div class="tp-req-h"><span class="tp-chip">${E(REQ_TYPE[r.type] || "申請")}</span><span class="tp-st st-${E(r.status)}">${E(REQ_STATUS[r.status] || r.status)}</span></div>
-      <p>${E(r.desc)}</p><small>${E(zhDate(String(r.createdAt).slice(0, 10)))}${r.room ? "・" + E(r.room) : ""}</small></div>`).join("")
+      <p>${E(r.desc)}</p><small>${E(zhDate(String(r.createdAt).slice(0, 10)))}${r.room ? "・" + E(r.room) : ""}</small>
+      ${r.due && r.status !== "done" ? `<p class="tp-due">預計處理：${E(zhDate(r.due))}</p>` : ""}
+      ${r.handling || (r.status === "done" && r.doneDate) ? `<div class="tp-done">${r.status === "done" ? `<b>✓ 已於 ${E(zhDate(r.doneDate) || "")} 處理完成</b>` : "<b>處理說明</b>"}${r.handling ? `<p>${E(r.handling)}</p>` : ""}</div>` : ""}</div>`).join("")
       : `<p class="tp-hint">還沒有申請紀錄。</p>`;
   }, [["uid", "==", window.__uid]]);
 
@@ -654,7 +656,7 @@ function initMeter(){
         <label class="field"><span>預設每度（合約沒寫時使用）</span><span class="mt-rate"><input id="mtDefRate" type="number" step="0.1" min="0" inputmode="decimal" value="${E(num(meterCfg.rate) ?? 5)}"> 元</span></label>
       </div>
       <p class="hint">輸入這次抄到的度數，系統會用上次度數自動算出用電度數和電費。每間房依合約的計費方式：「每度固定」用合約上的價格；「台電平均電價」請在該物件上方填台電帳單月份與本期平均電價。第一次抄表時，上次度數會帶入起租度數，也可以自己修改。</p>
-      ${unpaid.length ? `<div class="mt-unpaid">尚未收款：${unpaid.length} 筆，共 ${money(unpaid.reduce((a, r) => a + r.amount, 0))}　<button type="button" id="mtShowUnpaid">查看</button></div>` : ""}
+      ${unpaid.length ? `<div class="mt-unpaid">尚未收款：${unpaid.length} 筆，共 ${money(unpaid.reduce((a, r) => a + r.amount, 0))}　<button type="button" id="mtShowUnpaid">查看</button><button type="button" id="mtCopyUnpaid">複製未繳名單</button></div>` : ""}
       ${shown.map(p => { const us = sortUnits(units.filter(u => u.property === p)), hasAvg = us.some(u => { const s0 = setup(u); return s0.avg && s0.mode !== "self"; });
         const canRead = us.some(u => setup(u).mode !== "self");
         return `<section class="mt-prop" data-sec="${E(p)}"><h3>${E(p)}</h3>${hasAvg ? billBox(p) : ""}${us.map(rowHTML).join("")}
@@ -738,6 +740,20 @@ function initMeter(){
       row.dataset.editing = "1"; row.querySelectorAll("input:disabled").forEach(i => i.disabled = false);
       b.parentElement.textContent = "修改中：改完按下方儲存"; row.querySelector("[data-cur]")?.focus(); return; }
     if (b.id === "mtShowUnpaid"){ $("mtHist").scrollIntoView({ behavior: "smooth" }); return; }
+    if (b.id === "mtCopyUnpaid"){
+      const l = reads.filter(r => !r.paid && r.amount > 0 && r.settle !== "owner" && (!propFilter || r.property === propFilter))
+        .sort((a, c) => String(a.property).localeCompare(String(c.property)) || String(a.room).localeCompare(String(c.room), "zh-Hant", { numeric: true }) || String(a.date).localeCompare(String(c.date)));
+      const txt = "【電費未繳名單】\n" + l.map(r => `${shortProp(r.property)} ${r.room}${r.tenant ? " " + r.tenant : ""}：${Number(String(r.date).slice(5, 7))}月 ${money(r.amount).replace("$", "")} 元（${Number(String(r.date).slice(5, 7))}/${Number(String(r.date).slice(8, 10))} 抄表）`).join("\n");
+      copyText(txt, b); return; }
+    if (b.dataset.sumpaid !== undefined){   // 這天（依總表的物件）全部標成已收
+      const sel = view.querySelector("[data-sumdate]"), d = sel ? sel.value : sumDate, sp = sumP();
+      const ok = new Set(units.filter(u => !sp || u.property === sp).map(u => u.id));
+      const l = reads.filter(r => r.date === d && ok.has(r.unitId) && !r.paid && r.amount > 0 && r.settle !== "owner");
+      if (!l.length){ toast("這天沒有未收款的電費"); return; }
+      if (b.dataset.armed !== "1"){ b.dataset.armed = "1"; b.textContent = `確定把 ${l.length} 間標成已收？`; b.classList.add("solid"); return; }
+      b.disabled = true;
+      for (const r of l) await window.__fb.setDoc("meterReads/" + r.id, { paid: true, paidDate: today() }, true).catch(() => {});
+      toast(`已把 ${l.length} 間標成已收款`); return; }
     if (b.dataset.copy === "sum"){ const sel = view.querySelector("[data-sumdate]"); copyText(sumText(sel ? sel.value : sumDate), b); return; }
     if (b.dataset.copy){ copyText(b.dataset.copy === "all" ? lastSaved.map(msg).join("\n\n") : msg(reads.find(r => r.id === b.dataset.copy) || lastSaved.find(r => r.id === b.dataset.copy)), b); return; }
     if (b.dataset.medit){   // 修改已儲存的抄表（日期、度數、電價打錯時）
@@ -873,7 +889,7 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     const dates = [...new Set(reads.filter(r => shownUnits.has(r.unitId)).map(r => r.date))].filter(Boolean).sort().reverse();
     if (!rp.length) return "";
     const sd = dates.includes(sumDate) ? sumDate : (dates[0] || "");   // 想看的日期還沒有資料時先顯示最近一次，但不覆蓋選擇
-    return `<div class="mt-sum"><div class="mt-sum-h"><b>電費總表</b><label>物件 <select data-sumprop><option value="">全部物件</option>${rp.map(p => `<option value="${E(p)}" ${p === sp ? "selected" : ""}>${E(shortProp(p))}</option>`).join("")}</select></label><label>抄表日期 <select data-sumdate>${dates.map(d => `<option value="${E(d)}" ${d === sd ? "selected" : ""}>${E(zhDate(d))}</option>`).join("")}</select></label><button type="button" class="primary" data-copy="sum">複製總表</button></div><pre>${E(sumText(sd) || "這個物件還沒有抄表紀錄。")}</pre></div>`;
+    return `<div class="mt-sum"><div class="mt-sum-h"><b>電費總表</b><label>物件 <select data-sumprop><option value="">全部物件</option>${rp.map(p => `<option value="${E(p)}" ${p === sp ? "selected" : ""}>${E(shortProp(p))}</option>`).join("")}</select></label><label>抄表日期 <select data-sumdate>${dates.map(d => `<option value="${E(d)}" ${d === sd ? "selected" : ""}>${E(zhDate(d))}</option>`).join("")}</select></label><button type="button" data-sumpaid>這天全部標成已收</button><button type="button" class="primary" data-copy="sum">複製總表</button></div><pre>${E(sumText(sd) || "這個物件還沒有抄表紀錄。")}</pre></div>`;
   }
   function histHTML(){
     const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
@@ -1006,7 +1022,8 @@ function initAdmin(){
 
   // ---- 紀錄存檔後：同步報修狀態、退租自動停用房客帳號 ----
   window.__afterRecordSave = data => {
-    if (data.requestId) window.__fb.setDoc("requests/" + data.requestId, { status: data.status, updatedAt: nowISO() }, true).catch(() => {});
+    // 房客線上申請的紀錄：處理狀態、預約日期、處理方式、完成日期同步給房客看
+    if (data.requestId) window.__fb.setDoc("requests/" + data.requestId, { status: data.status, due: data.due || "", handling: data.handling || "", doneDate: data.status === "done" ? (data.doneDate || "") : "", updatedAt: nowISO() }, true).catch(() => {});
     if (data.type === "moveout" && data.unitId){
       accList.filter(a => a.role === "tenant" && (a.unitIds || []).includes(data.unitId)).forEach(a => {
         const left = a.unitIds.filter(i => i !== data.unitId);
