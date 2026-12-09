@@ -309,7 +309,7 @@ function initMeter(){
   function draw(){
     // 重畫前先記住已輸入的度數，畫完再填回去（資料更新時不會把正在輸入的數字清掉）
     const keepBill = view.dataset.reset ? [] : [...view.querySelectorAll(".mt-bill input")].map(i => [i.closest(".mt-bill").dataset.billp, [...i.attributes].find(a => a.name.startsWith("data-bill")).name, i.value]);
-    const keep = view.dataset.reset ? [] : [...view.querySelectorAll(".mt-row[data-uid] input")].map(i => [i.closest(".mt-row").dataset.uid, i.getAttribute("data-cur") ? "c" + i.dataset.cur : i.getAttribute("data-prev") ? "p" + i.dataset.prev : "rate", i.value, i === document.activeElement]);
+    const keep = view.dataset.reset ? [] : [...view.querySelectorAll(".mt-row[data-uid] input")].filter(i => !i.hasAttribute("data-prev") || i.dataset.touched).map(i => [i.closest(".mt-row").dataset.uid, i.getAttribute("data-cur") ? "c" + i.dataset.cur : i.getAttribute("data-prev") ? "p" + i.dataset.prev : "rate", i.value, i === document.activeElement]);
     const ps = props(); if (propFilter && !ps.includes(propFilter)) propFilter = "";
     const shown = propFilter ? [propFilter] : ps;
     const unpaid = reads.filter(r => !r.paid && r.amount > 0);
@@ -322,9 +322,9 @@ function initMeter(){
       <p class="hint">輸入這次抄到的度數，系統會用上次度數自動算出用電度數和電費。每間房依合約的計費方式：「每度固定」用合約上的價格；「台電平均電價」請在該物件上方填台電帳單月份與本期平均電價。第一次抄表時，上次度數會帶入起租度數，也可以自己修改。</p>
       ${unpaid.length ? `<div class="mt-unpaid">尚未收款：${unpaid.length} 筆，共 ${money(unpaid.reduce((a, r) => a + r.amount, 0))}　<button type="button" id="mtShowUnpaid">查看</button></div>` : ""}
       ${shown.map(p => { const us = sortUnits(units.filter(u => u.property === p)), hasAvg = us.some(u => { const s0 = setup(u); return s0.avg && s0.mode !== "self"; });
-        return `<section class="mt-prop"><h3>${E(p)}</h3>${hasAvg ? billBox(p) : ""}${us.map(rowHTML).join("")}</section>`; }).join("")}
-      <p class="err" id="mtErr" hidden></p>
-      <div class="mt-bar"><span id="mtSum"></span><button type="button" class="primary" id="mtSave">儲存這次抄表</button></div>
+        const canRead = us.some(u => setup(u).mode !== "self");
+        return `<section class="mt-prop" data-sec="${E(p)}"><h3>${E(p)}</h3>${hasAvg ? billBox(p) : ""}${us.map(rowHTML).join("")}
+          ${canRead ? `<p class="err" data-perr hidden></p><div class="mt-bar"><span data-psum></span><button type="button" class="primary" data-psave="${E(p)}">儲存「${E(shortProp(p))}」的抄表</button></div>` : ""}</section>`; }).join("")}
       <section class="mt-hist" id="mtHist">${histHTML()}</section>`;
     enhanceDates(view); delete view.dataset.reset;
     keepBill.forEach(([p, k, v]) => { const i = view.querySelector(`.mt-bill[data-billp="${CSS.escape(p)}"] [${k}]`); if (i && v !== "") i.value = v; });
@@ -366,11 +366,14 @@ function initMeter(){
     el.textContent = !r ? "" : r.err ? r.err : (v.avg && !(v.rate > 0)) ? `${fmtN(r.kwh)} 度，請在上方填本期平均電價` : `${fmtN(r.kwh)} 度 × ${v.rate} = ${money(r.amount)}`;
   }
   function updSum(){
-    let n = 0, tot = 0;
-    view.querySelectorAll(".mt-row[data-uid]").forEach(row => { const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (r && !r.err){ n++; tot += r.amount; } });
-    const el = $("mtSum"); if (el) el.textContent = n ? `本次 ${n} 間，電費合計 ${money(tot)}` : "";
+    view.querySelectorAll(".mt-prop[data-sec]").forEach(sec => {
+      let n = 0, tot = 0;
+      sec.querySelectorAll(".mt-row[data-uid]").forEach(row => { const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (r && !r.err){ n++; tot += r.amount; } });
+      const el = sec.querySelector("[data-psum]"); if (el) el.textContent = n ? `本次 ${n} 間，電費合計 ${money(tot)}` : "";
+    });
   }
   view.addEventListener("input", e => {
+    if (e.target.hasAttribute && e.target.hasAttribute("data-prev")) e.target.dataset.touched = "1";   // 自己改過的上次度數，重畫時才保留
     const bill = e.target.closest(".mt-bill");
     if (bill) view.querySelectorAll(`.mt-row[data-avg="1"][data-prop="${CSS.escape(bill.dataset.billp)}"]`).forEach(updRow);
     const row = e.target.closest(".mt-row[data-uid]"); if (row) updRow(row); updSum(); });
@@ -384,7 +387,7 @@ function initMeter(){
   });
   view.addEventListener("click", async e => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.id === "mtSave") return save(b);
+    if (b.dataset.psave) return save(b, b.dataset.psave);
     if (b.id === "mtShowUnpaid"){ $("mtHist").scrollIntoView({ behavior: "smooth" }); return; }
     if (b.dataset.copy){ copyText(b.dataset.copy === "all" ? lastSaved.map(msg).join("\n\n") : msg(reads.find(r => r.id === b.dataset.copy) || lastSaved.find(r => r.id === b.dataset.copy)), b); return; }
     if (b.dataset.medit){   // 修改已儲存的抄表（日期、度數、電價打錯時）
@@ -422,11 +425,12 @@ function initMeter(){
       await window.__fb.deleteDoc("meterReads/" + b.dataset.mdel); toast("已刪除這筆抄表");
     }
   });
-  async function save(btn){
-    const err = m => { $("mtErr").textContent = m; $("mtErr").hidden = !m; };
+  async function save(btn, prop){
+    const sec = btn.closest(".mt-prop"), pe = sec.querySelector("[data-perr]");
+    const err = m => { pe.textContent = m; pe.hidden = !m; };
     const date = $("mtDate").value || today(), list = [];
     let bad = 0, noAvg = 0, noMonth = 0; const bills = {};
-    view.querySelectorAll(".mt-row[data-uid]").forEach(row => {
+    sec.querySelectorAll(".mt-row[data-uid]").forEach(row => {
       const v = rowVals(row), r = calc(v.mode, v.prev, v.cur, v.rate); if (!r) return;
       if (r.err){ bad++; return; }
       if (v.avg && !(v.rate > 0)){ noAvg++; return; }
@@ -439,15 +443,16 @@ function initMeter(){
     if (noAvg) return err(`有 ${noAvg} 間是依台電平均電價計算，請先在上方填本期平均每度電價。`);
     if (noMonth) return err(`有 ${noMonth} 間是依台電平均電價計算，請在上方填台電帳單月份。`);
     if (bad) return err(`有 ${bad} 間的度數有問題（紅字），請修正後再儲存。`);
-    if (!list.length) return err("請至少輸入一間的本次度數。");
+    if (!list.length) return err("這個物件還沒有輸入任何一間的本次度數。");
     err(""); btn.disabled = true; btn.textContent = "儲存中…";
     try{
       lastSaved = [];
       for (const d of list){ const id = await window.__fb.addDoc("meterReads", d); lastSaved.push({ id, ...d }); }
       if (Object.keys(bills).length) window.__fb.setDoc("settings/meter", { bills }, true).catch(() => {});
       toast(`已儲存 ${list.length} 間的抄表`);
-      view.dataset.reset = "1"; view.dataset.date = date; draw(); showDone();
-    }catch(_){ err("儲存失敗，請再試一次。"); btn.disabled = false; btn.textContent = "儲存這次抄表"; }
+      lastProp = prop; sec.querySelectorAll(".mt-row[data-uid] [data-cur], .mt-row[data-uid] [data-prev]").forEach(i => i.value = "");
+      view.dataset.date = date; draw(); showDone();
+    }catch(_){ err("儲存失敗，請再試一次。"); btn.disabled = false; btn.textContent = `儲存「${shortProp(prop)}」的抄表`; }
   }
   const msg = r => {
     if (!r) return "";
@@ -466,14 +471,15 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
     if (!ok){ const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); try{ ok = document.execCommand("copy"); }catch(_){} ta.remove(); }
     if (b){ const l = b.textContent; b.textContent = ok ? "已複製" : "複製失敗"; setTimeout(() => b.textContent = l, 1500); }
   }
-  let doneShown = false;
+  let doneShown = false, lastProp = "";
   function showDone(quiet){
     if (!lastSaved.length) return; doneShown = true;
     const box = document.createElement("section"); box.className = "mt-done";
     box.innerHTML = `<h3>這次電費（${lastSaved.length} 間）</h3>
       ${lastSaved.map(r => `<div class="mt-msg"><pre>${E(msg(r))}</pre><button type="button" data-copy="${E(r.id)}">複製</button></div>`).join("")}
       <button type="button" class="primary" data-copy="all">全部複製（貼到 LINE）</button>`;
-    view.querySelector(".mt-bar").after(box); if (!quiet) box.scrollIntoView({ behavior: "smooth" });
+    const sec = [...view.querySelectorAll(".mt-prop[data-sec]")].find(x => x.dataset.sec === lastProp);
+    (sec ? sec.querySelector(".mt-bar") || sec : view.querySelector(".mt-prop") || view).after(box); if (!quiet) box.scrollIntoView({ behavior: "smooth" });
   }
   function histHTML(){
     const shownUnits = new Set(units.filter(u => !propFilter || u.property === propFilter).map(u => u.id));
