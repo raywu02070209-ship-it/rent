@@ -48,12 +48,14 @@
     doneDate:D(-8),note:"",handling:"",leaseStart:M(-1,20),leaseEnd:M(11,19),rent:12500,deposit:25000,keyDeposit:500,createdAt:now,updatedAt:now};
   // 租金：系統從上個月開始收租；上個月全部已收，這個月部分已收（有房客自己回報、有現金、有預繳）
   const ym = n => M(n,1).slice(0,7);
+  // 示範用的「匯款截圖」（點開可看）
+  const proof = [{ id: "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="560"><rect width="360" height="560" fill="#f3f6f4"/><rect x="20" y="20" width="320" height="520" rx="18" fill="#fff" stroke="#d6d9d1"/><text x="180" y="90" font-size="22" text-anchor="middle" font-family="sans-serif" fill="#2b5d52">轉帳成功（示範）</text><text x="180" y="170" font-size="40" text-anchor="middle" font-family="sans-serif" font-weight="700" fill="#1d2420">NT$ 9,500</text><text x="50" y="250" font-size="16" font-family="sans-serif" fill="#626b64">轉出帳號　*****12345</text><text x="50" y="290" font-size="16" font-family="sans-serif" fill="#626b64">轉入帳號　*****67890</text><text x="50" y="330" font-size="16" font-family="sans-serif" fill="#626b64">備註　　　房租</text></svg>'), name: "轉帳截圖.png", type: "image/svg+xml" }];
   S["settings/rent"] = {startMonth: ym(-1)};
   const occ = U.filter(x => x[4]);
   occ.forEach(([id,p,room,fl,t,h], i) => {
     const R = U.find(x => x[0]===id)[9];
-    S[`rentPays/${id}_${ym(-1)}`] = {unitId:id, period:ym(-1), amount:R, property:p, room, tenantName:t+"○○"+h, paid:true, paidDate:M(-1,5), paidBy: i%2 ? "admin" : "tenant", payNote:"", createdAt:now, updatedAt:now};
-    if (i % 3 !== 2) S[`rentPays/${id}_${ym(0)}`] = {unitId:id, period:ym(0), amount:R, property:p, room, tenantName:t+"○○"+h, paid:true, paidDate:M(0,4), paidBy: i===1 ? "pre" : i%2 ? "admin" : "tenant", payNote: i===1 ? "預繳（系統啟用前已收）" : "", createdAt:now, updatedAt:now};
+    S[`rentPays/${id}_${ym(-1)}`] = {unitId:id, period:ym(-1), amount:R, property:p, room, tenantName:t+"○○"+h, paid:true, paidDate:M(-1,5), paidBy: i%2 ? "admin" : "tenant", ...(i%2 ? {} : {payProof: proof}), payNote: i%2 ? "" : "帳號後五碼 12345", createdAt:now, updatedAt:now};
+    if (i % 3 !== 2) S[`rentPays/${id}_${ym(0)}`] = {unitId:id, period:ym(0), amount:R, property:p, room, tenantName:t+"○○"+h, paid:true, paidDate:M(0,4), paidBy: i===1 ? "pre" : i%2 ? "admin" : "tenant", ...(i!==1 && !(i%2) ? {payProof: proof} : {}), payNote: i===1 ? "預繳（系統啟用前已收）" : i%2 ? "" : "帳號後五碼 12345", createdAt:now, updatedAt:now};
   });
   // 電費：上個月 1 號、這個月 1 號各抄一次
   occ.forEach(([id,p,room,fl,t,h], i) => {
