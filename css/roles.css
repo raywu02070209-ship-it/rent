@@ -300,3 +300,16 @@ body.pw-has-sheet{padding-bottom:150px}
 .views button{white-space:nowrap;flex:none}
 @media (max-width:640px){ nav.views{justify-content:space-between} nav.views button{padding:10px 7px;font-size:14.5px;letter-spacing:0} }
 @media (max-width:380px){ nav.views button{padding:10px 5px;font-size:14px} }
+
+/* 續約詢問 */
+.tp-renew{border:2px solid var(--accent,#2b5d52)}
+.tp-rn + .tp-rn{border-top:1px dashed var(--line,#ddd);padding-top:12px}
+.tp-rn p{margin:0 0 8px;line-height:1.6}
+.tp-rn-ok b{color:var(--accent,#2b5d52)}
+.tp-rn-btns{display:flex;flex-wrap:wrap;gap:8px}
+.tp-rn-btns button{flex:1 1 30%;min-width:96px;padding:12px 8px;border-radius:12px;border:1px solid var(--line,#ccc);background:var(--surface,#fff);color:var(--fg,#111);font:inherit;font-weight:600}
+.tp-rn-btns .tp-primary{background:var(--accent,#2b5d52);border-color:var(--accent,#2b5d52);color:var(--accent-ink,#fff)}
+.ex-rn{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px;width:100%}
+.ex-rn em{font-style:normal;font-size:.9em;padding:2px 8px;border-radius:999px;background:var(--sunk,#eee)}
+.ex-rn em.rn-yes{background:var(--ok-soft);color:var(--ok)} .ex-rn em.rn-no{background:var(--bad-soft);color:var(--bad)} .ex-rn em.rn-talk{background:var(--warn-soft);color:var(--warn)}
+.ex-rn button{font-size:.88em;padding:4px 10px;border-radius:999px}

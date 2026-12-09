@@ -47,6 +47,15 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paid', 'paidDate', 'paidBy', 'payProof', 'payNote', 'updatedAt']);
     }
 
+    // 續約詢問：管理員建立；房客只能看自己房號的，並回覆要不要續約
+    match /renewals/{id} {
+      allow read: if hasRole('tenant') && myUnit(resource.data.unitId);
+      allow update: if hasRole('tenant') && myUnit(resource.data.unitId)
+        && request.resource.data.status in ['yes', 'no', 'talk']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'answeredAt', 'answeredBy']);
+    }
+
     // 推播通知：每台裝置的通知碼，只能新增／更新成自己的 Email、刪除自己的
     match /pushTokens/{id} {
       allow create, update: if signedIn() && request.resource.data.email == request.auth.token.email

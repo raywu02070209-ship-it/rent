@@ -58,7 +58,7 @@ hub.p.then(x => {
   if (!x) return;
   if (x.role === "tenant"){ initTenant(x.acc); initTenantRent(x.acc); }
   else if (x.role === "owner"){ initOwner(x.acc); const go = () => (typeof units !== "undefined" && document.querySelector("nav.views")) ? (initOwnerMeter(x.acc), initReport(x.acc)) : setTimeout(go, 50); go(); }
-  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? (initMeter(), initRent(), initReport(null)) : setTimeout(go, 50); go(); }
+  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? (initMeter(), initRent(), initReport(null), initRenewAdmin()) : setTimeout(go, 50); go(); }
 });
 
 // 照片壓縮：最長邊 1600px，JPEG
@@ -77,6 +77,7 @@ function initTenant(acc){
   const box = document.createElement("div"); box.className = "tp"; box.id = "tenantApp";
   box.innerHTML = `
     <div class="tp-head"><img src="icon.png" alt=""><div><h1>房客服務</h1><p>${E(acc.name || "")}${ids.length ? "・" + ids.map(i => E(rooms[i] || "")).join("、") : ""}</p></div></div>
+    <section class="tp-card tp-renew" id="tpRenew" hidden></section>
     <section class="tp-card" id="tpContracts" hidden></section>
     <section class="tp-card" id="tpRent" hidden></section>
     <section class="tp-card" id="tpMeter"><h2>電費紀錄</h2><p class="tp-hint">載入中…</p></section>
@@ -137,6 +138,35 @@ function initTenant(acc){
     }catch(e2){ err("送出失敗，請檢查網路後再試一次。"); }
     finally{ btn.disabled = false; btn.textContent = "送出申請"; }
   };
+
+  // 續約詢問：管理人推播詢問後，房客在這裡回覆
+  { let rns = [], editing = "";
+    const RN = { yes: "我要續約", no: "不續約", talk: "想先聊聊" };
+    const drawRenew = () => {
+      const el = $("tpRenew"), l = rns.filter(r => r.status && String(r.leaseEnd) >= addDays(today(), -30)).sort((a, b) => String(a.leaseEnd).localeCompare(String(b.leaseEnd)));
+      el.hidden = !l.length; if (!l.length) return;
+      el.innerHTML = `<h2>續約確認</h2>` + l.map(r => { const ans = r.status !== "asked" && editing !== r.id;
+        return `<div class="tp-rn"><p>你的租約（${E(rooms[r.unitId] || r.room || "")}）將於 <b>${E(zhDate(r.leaseEnd))}</b> 到期，請問是否續約？</p>
+        ${ans ? `<p class="tp-rn-ok">已回覆：<b>${E(RN[r.status] || r.status)}</b>${r.note ? `<br><small>${E(r.note)}</small>` : ""}</p><p class="tp-hint">${r.status === "yes" ? "管理人會再跟你聯絡續約與簽約時間。" : r.status === "talk" ? "管理人會再跟你聯絡。" : "管理人會再跟你確認退租事宜。"}</p><div class="tp-row"><button type="button" data-rnedit="${E(r.id)}">修改回覆</button></div>`
+          : `<label class="tp-f"><span>想補充的話（選填）</span><textarea data-rnnote="${E(r.id)}" rows="2" maxlength="300" placeholder="例：想續約一年；想談租金">${E(r.note || "")}</textarea></label>
+          <div class="tp-rn-btns"><button type="button" class="tp-primary" data-rnans="yes" data-rnid="${E(r.id)}">我要續約</button><button type="button" data-rnans="talk" data-rnid="${E(r.id)}">想先聊聊</button><button type="button" data-rnans="no" data-rnid="${E(r.id)}">不續約</button></div>`}</div>`; }).join("");
+    };
+    $("tpRenew").addEventListener("click", async e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.rnedit){ editing = b.dataset.rnedit; drawRenew(); return; }
+      if (!b.dataset.rnans) return;
+      const r = rns.find(x => x.id === b.dataset.rnid); if (!r) return;
+      const note = (($("tpRenew").querySelector(`[data-rnnote="${CSS.escape(r.id)}"]`) || {}).value || "").trim().slice(0, 300);
+      b.disabled = true;
+      try{
+        await window.__fb.setDoc("renewals/" + r.id, { status: b.dataset.rnans, note, answeredAt: nowISO(), answeredBy: acc.name || "" }, true);
+        editing = ""; toast("已送出回覆，謝謝！");
+        const room = rooms[r.unitId] || r.room || "";
+        notifyAdmin("renew", `【續約回覆】${room} ${acc.name || ""}：${RN[b.dataset.rnans]}`, [`房客回覆續約詢問：`, `房號：${room}　房客：${acc.name || ""}`, `租約到期：${zhDate(r.leaseEnd)}`, `回覆：${RN[b.dataset.rnans]}`, ...(note ? [`補充：${note}`] : [])]);
+      }catch(_){ b.disabled = false; toast("送出失敗，請再試一次"); }
+    });
+    if (ids.length) for (let i = 0; i < ids.length; i += 30) { const k = i; window.__fb.watch("renewals", l => { rns = rns.filter(x => !ids.slice(k, k + 30).includes(x.unitId)).concat(l); drawRenew(); }, [["unitId", "in", ids.slice(i, i + 30)]]); }
+  }
 
   // 申請紀錄
   window.__fb.watch("requests", list => {
@@ -488,6 +518,36 @@ function initRent(){
   try{ if (localStorage.getItem("rl-view") === "rent") window.setView("rent"); }catch(_){}
 }
 
+
+/* ======================= 續約詢問（管理員） ======================= */
+function initRenewAdmin(){
+  let rn = [];
+  const ST = { asked: "已詢問，等房客回覆", yes: "房客：要續約", no: "房客：不續約", talk: "房客：想先聊聊" };
+  const box = $("expiring"); if (!box) return;
+  const deco = () => box.querySelectorAll("li[data-exunit]").forEach(li => {
+    const uid = li.dataset.exunit, end = li.dataset.exend; if (!uid) return;
+    const r = rn.find(x => x.id === uid + "_" + end);
+    let el = li.querySelector(".ex-rn"); if (!el){ el = document.createElement("span"); el.className = "ex-rn"; li.append(el); }
+    el.innerHTML = (r ? `<em class="rn-${E(r.status)}">${E(ST[r.status] || r.status)}${r.note ? "：" + E(r.note) : ""}</em>` : "")
+      + `<button type="button" data-rnask="${E(uid)}" data-rnend="${E(end)}">${r ? "再推播一次" : "推播詢問續約"}</button>`;
+  });
+  box.addEventListener("click", async e => {
+    const b = e.target.closest("[data-rnask]"); if (!b) return;
+    const u = units.find(x => x.id === b.dataset.rnask), end = b.dataset.rnend; if (!u) return;
+    const id = u.id + "_" + end, old = rn.find(x => x.id === id);
+    b.disabled = true; b.textContent = "推播中…";
+    try{
+      await window.__fb.setDoc("renewals/" + id, { unitId: u.id, property: u.property || "", room: u.room || "", leaseEnd: end, tenantName: (u.tenant || "") + (u.honor || ""),
+        status: "asked", note: "", askedAt: nowISO(), ...(old ? {} : { createdAt: nowISO() }) }, true);
+      const res = await pushToUnits([{ unitId: u.id, tag: "renew-" + id, title: `續約詢問・${u.room || ""}`,
+        body: `您的租約將於 ${zhDate(end)} 到期，請問是否續約？請打開系統，在最上方回覆「我要續約」「想先聊聊」或「不續約」。` }]);
+      toastLong(pushResultMsg(res, { [u.id]: (u.room || "") + (u.tenant ? " " + u.tenant + (u.honor || "") : "") }) + (res && res[u.id] && !res[u.id].devices ? "；房客打開系統時也會看到續約詢問" : ""));
+    }catch(_){ toast("送出失敗，請再試一次"); }
+    b.disabled = false; deco();
+  });
+  window.__fb.watch("renewals", l => { rn = l; deco(); });
+  afterRender(deco);
+}
 
 /* ======================= 報表（管理員＋屋主） ======================= */
 function initReport(acc){
