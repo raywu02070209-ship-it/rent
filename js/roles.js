@@ -383,6 +383,36 @@ function initMeter(){
     if (b.id === "mtSave") return save(b);
     if (b.id === "mtShowUnpaid"){ $("mtHist").scrollIntoView({ behavior: "smooth" }); return; }
     if (b.dataset.copy){ copyText(b.dataset.copy === "all" ? lastSaved.map(msg).join("\n\n") : msg(reads.find(r => r.id === b.dataset.copy) || lastSaved.find(r => r.id === b.dataset.copy)), b); return; }
+    if (b.dataset.medit){   // 修改已儲存的抄表（日期、度數、電價打錯時）
+      const r = reads.find(x => x.id === b.dataset.medit); if (!r) return;
+      const row = b.closest(".mt-hrow"), keys = r.mode === "split" ? [["r110", "110V"], ["r220", "220V"]] : [["r", ""]];
+      const ed = document.createElement("div"); ed.className = "mt-hedit"; ed.dataset.rid = r.id; ed.dataset.mode = r.mode;
+      ed.innerHTML = `<b>修改 ${E(shortProp(r.property))} ${E(r.room)} 的抄表</b>
+        <label><small>抄表日期</small><input type="date" data-e="date" value="${E(r.date || "")}"></label>
+        ${keys.map(([k, lb]) => `<span class="mt-hek">${lb ? `<span class="mt-lb">${lb}</span>` : ""}<label><small>上次</small><input inputmode="decimal" data-ep="${k}" value="${E((r.prev || {})[k] ?? "")}"></label><span class="mt-arrow">→</span><label><small>本次</small><input inputmode="decimal" data-ec="${k}" value="${E((r.cur || {})[k] ?? "")}"></label></span>`).join("")}
+        <label><small>${r.rateType === "avg" ? "台電平均每度" : "每度"}（元）</small><input inputmode="decimal" data-e="rate" value="${E(r.rate ?? "")}"></label>
+        <span class="mt-heres"></span>
+        <span class="mt-ha"><button type="button" class="primary" data-meditok>儲存修改</button><button type="button" data-meditcancel>取消</button></span>`;
+      row.replaceWith(ed);
+      const vals = () => { const g = a => { const o = {}; ed.querySelectorAll(`[${a}]`).forEach(i => o[i.getAttribute(a)] = num(i.value)); return o; };
+        return { date: ed.querySelector('[data-e="date"]').value, prev: g("data-ep"), cur: g("data-ec"), rate: num(ed.querySelector('[data-e="rate"]').value) ?? 0 }; };
+      const upd = () => { const v = vals(), c = calc(r.mode, v.prev, v.cur, v.rate), el = ed.querySelector(".mt-heres");
+        el.className = "mt-heres" + (c && c.err ? " bad" : ""); el.textContent = !c ? "請填上次與本次度數" : c.err ? c.err : `${fmtN(c.kwh)} 度 × ${v.rate} = ${money(c.amount)}`; };
+      ed.addEventListener("input", upd); upd(); return;
+    }
+    if (b.dataset.meditcancel !== undefined){ draw(); return; }
+    if (b.dataset.meditok !== undefined){
+      const ed = b.closest(".mt-hedit"), r = reads.find(x => x.id === ed.dataset.rid); if (!r) return;
+      const g = a => { const o = {}; ed.querySelectorAll(`[${a}]`).forEach(i => o[i.getAttribute(a)] = num(i.value)); return o; };
+      const date = ed.querySelector('[data-e="date"]').value, prev = g("data-ep"), cur = g("data-ec"), rate = num(ed.querySelector('[data-e="rate"]').value) ?? 0;
+      const c = calc(r.mode, prev, cur, rate);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)){ toast("請選擇抄表日期"); return; }
+      if (!c || c.err){ toast(c && c.err ? c.err : "請填上次與本次度數"); return; }
+      b.disabled = true;
+      try{ await window.__fb.setDoc("meterReads/" + r.id, { date, prev, cur, rate, kwh: c.kwh, amount: c.amount, updatedAt: new Date().toISOString() }, true); toast("已修改這筆抄表"); const i = reads.findIndex(x => x.id === r.id); if (i >= 0) reads[i] = { ...reads[i], date, prev, cur, rate, kwh: c.kwh, amount: c.amount }; draw(); }
+      catch(_){ toast("修改失敗，請再試一次"); b.disabled = false; }
+      return;
+    }
     if (b.dataset.mdel){
       if (b.dataset.armed !== "1"){ b.dataset.armed = "1"; b.textContent = "確定刪除"; b.classList.add("solid"); return; }
       await window.__fb.deleteDoc("meterReads/" + b.dataset.mdel); toast("已刪除這筆抄表");
@@ -449,7 +479,7 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
       <span class="mt-hd">${E(zhDate(r.date))}</span><b>${E(shortProp(r.property))} ${E(r.room)}</b><span>${E(r.tenant || "")}</span>
       <span class="mt-hk">${fmtN(r.kwh)} 度・${money(r.amount)}${r.rateType === "avg" && r.billMonth ? `<small>（${E(ymZhM(r.billMonth))}帳單均價 ${E(r.rate)}）</small>` : ""}</span>
       <label class="mt-paid"><input type="checkbox" data-paid="${E(r.id)}" ${r.paid ? "checked" : ""}> 已收款</label>
-      <span class="mt-ha"><button type="button" data-copy="${E(r.id)}">複製通知</button><button type="button" class="danger" data-mdel="${E(r.id)}">刪除</button></span>
+      <span class="mt-ha"><button type="button" data-medit="${E(r.id)}">修改</button><button type="button" data-copy="${E(r.id)}">複製通知</button><button type="button" class="danger" data-mdel="${E(r.id)}">刪除</button></span>
     </div>`).join("");
   }
 
@@ -461,7 +491,7 @@ ${r.rateType === "avg" && r.billMonth ? `電價：依台電 ${ymZhM(r.billMonth)
       const want = !!(u && u.tenant && nm(r.tenant).startsWith(nm(u.tenant)));
       if (!!r.shareTenant !== want) window.__fb.setDoc("meterReads/" + r.id, { shareTenant: want }, true).catch(() => {}); });
   }, 1500); };
-  window.__fb.watch("meterReads", l => { reads = l; syncShare(); if (!view.hidden) draw(); });
+  window.__fb.watch("meterReads", l => { reads = l; syncShare(); if (!view.hidden && !view.querySelector(".mt-hedit")) draw(); });
   afterRender(syncShare);
   db.doc("settings/meter").onSnapshot(d => { if (d.exists) meterCfg = { rate: 5, ...d.data() }; if (!view.hidden) draw(); }, () => {});
   afterRender(() => { if (!view.hidden) draw(); });

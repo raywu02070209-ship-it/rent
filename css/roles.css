@@ -155,3 +155,12 @@ body.role-owner .owners{display:none}
 .mt-how{display:block;font-size:12.5px;color:var(--muted,#777);margin:2px 0}
 .mt-how select{font:inherit;font-size:13.5px;padding:3px 6px;border-radius:6px;border:1px solid var(--line,#ccc);background:var(--surface,#fff);color:var(--fg,#111);margin-left:4px}
 .mt-hk small{display:block;font-size:11.5px;color:var(--muted,#777)}
+
+.mt-hedit{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;padding:12px;margin:6px 0;border:2px solid var(--accent,#2b5d52);border-radius:10px;background:var(--surface,#fff)}
+.mt-hedit>b{flex:1 0 100%}
+.mt-hedit label{display:flex;flex-direction:column;gap:2px}
+.mt-hedit input{width:9em;padding:6px 8px;border:1px solid var(--line,#ccc);border-radius:8px;font:inherit}
+.mt-hedit input[type=date]{width:auto}
+.mt-hek{display:flex;align-items:flex-end;gap:6px}
+.mt-heres{flex:1 0 100%;font-weight:600}
+.mt-heres.bad{color:#b42318}
