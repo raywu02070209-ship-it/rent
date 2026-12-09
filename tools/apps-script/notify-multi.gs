@@ -1,13 +1,38 @@
 /**
- * 每週租約到期提醒（加在「套房管理通知」Apps Script 專案裡的新檔案）
- * - weeklyLeaseDigest：讀 Firestore 的 units，把 60 天內到期（含已過期 30 天內）的出租中房間寄到管理員信箱
- * - setupWeeklyLeaseDigest：只要執行一次，建立「每週一早上 9 點（台北時間）」自動執行的排程
- * 需要的權限：讀 Firestore（datastore）、寄信、連外網、建立排程
+ * 套房管理通知（多客戶版）——整個 Apps Script 專案只要這一個檔案
+ * 1) doPost：網站上房客送出報修／簽約時呼叫，依 key 寄信給該客戶的管理員
+ * 2) weeklyLeaseDigest：每週一早上 9 點，輪流讀每個客戶的 Firestore，寄租約到期提醒
+ * 新增客戶後：在 rent 資料夾執行 python3 tools/clients.py gas，把輸出整段取代下面的 CLIENTS，
+ *            存檔 →「部署 → 管理部署作業 → 編輯（鉛筆）→ 版本：新版本 → 部署」（網址不變）
+ * 注意：承睿的 Google 帳號要是每個客戶 Firebase 專案的擁有者，才讀得到資料
  */
-const LD_PROJECT = "rent-chengrui";
-const LD_TO = "raywu02070209@gmail.com";
-const LD_SITE = "https://raywu02070209-ship-it.github.io/rent/";
+// ==== CLIENTS（由 tools/clients.py gas 產生）====
+const CLIENTS = {
+  "rent-chengrui-notify": { name: "套房管理系統", to: "raywu02070209@gmail.com", project: "rent-chengrui", site: "https://raywu02070209-ship-it.github.io/rent/" },
+};
+// ==== CLIENTS END ====
 const LD_DAYS = 60;
+
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents), C = CLIENTS[d.key];
+    if (!C) return ContentService.createTextOutput('denied');
+    MailApp.sendEmail({
+      to: C.to,
+      subject: String(d.subject || C.name + '通知').slice(0, 200),
+      body: String(d.text || '').slice(0, 5000),
+      htmlBody: String(d.html || '').slice(0, 10000),
+      name: C.name
+    });
+    return ContentService.createTextOutput('ok');
+  } catch (err) {
+    return ContentService.createTextOutput('error');
+  }
+}
+
+function testMail() {
+  Object.keys(CLIENTS).forEach(k => MailApp.sendEmail(CLIENTS[k].to, CLIENTS[k].name + '測試信', '收到這封信，代表 Email 通知設定成功。'));
+}
 
 function setupWeeklyLeaseDigest() {
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === "weeklyLeaseDigest") ScriptApp.deleteTrigger(t); });
@@ -24,10 +49,10 @@ function ldVal_(f) {
   return "";
 }
 
-function ldUnits_() {
+function ldUnits_(project) {
   const out = []; let page = "";
   do {
-    const url = `https://firestore.googleapis.com/v1/projects/${LD_PROJECT}/databases/(default)/documents/units?pageSize=300` + (page ? "&pageToken=" + encodeURIComponent(page) : "");
+    const url = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/units?pageSize=300` + (page ? "&pageToken=" + encodeURIComponent(page) : "");
     const res = UrlFetchApp.fetch(url, { headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
     if (res.getResponseCode() !== 200) throw new Error("讀取房號失敗：" + res.getContentText().slice(0, 300));
     const j = JSON.parse(res.getContentText());
@@ -38,10 +63,14 @@ function ldUnits_() {
 }
 
 function weeklyLeaseDigest(always) {
+  Object.keys(CLIENTS).forEach(k => { try { leaseDigestFor_(CLIENTS[k], always); } catch (err) { console.error(CLIENTS[k].name + "：" + err); } });
+}
+
+function leaseDigestFor_(C, always) {
   const tz = "Asia/Taipei", today = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
   const day = s => Math.round((new Date(s + "T00:00:00+08:00") - new Date(today + "T00:00:00+08:00")) / 86400000);
   const rented = u => u.occ === "rented" ? true : u.occ === "vacant" ? false : !!u.tenant;
-  const list = ldUnits_().filter(u => rented(u) && /^\d{4}-\d{2}-\d{2}$/.test(u.leaseEnd || ""))
+  const list = ldUnits_(C.project).filter(u => rented(u) && /^\d{4}-\d{2}-\d{2}$/.test(u.leaseEnd || ""))
     .map(u => ({ ...u, left: day(u.leaseEnd) })).filter(u => u.left <= LD_DAYS && u.left >= -30)
     .sort((a, b) => a.leaseEnd.localeCompare(b.leaseEnd));
   if (!list.length && always !== true) return;   // 沒有快到期的就不寄
@@ -57,7 +86,7 @@ function weeklyLeaseDigest(always) {
     <p style="margin:0 0 14px;color:#626b64">${esc(zh(today))}・${LD_DAYS} 天內到期（含已過期）共 ${list.length} 間</p>
     ${list.length ? `<table style="border-collapse:collapse;width:100%;font-size:14px"><tr style="background:#eef4f1;text-align:left"><th style="padding:8px 10px">到期日</th><th style="padding:8px 10px">狀態</th><th style="padding:8px 10px">物件・房號</th><th style="padding:8px 10px">房客</th></tr>${rows}</table>`
       : `<p>目前沒有 ${LD_DAYS} 天內到期的租約。</p>`}
-    <p style="margin:18px 0 0"><a href="${LD_SITE}" style="background:#2b5d52;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:700">打開套房管理系統</a></p>
+    <p style="margin:18px 0 0"><a href="${C.site}" style="background:#2b5d52;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:700">打開${esc(C.name)}</a></p>
     <p style="margin:14px 0 0;font-size:12px;color:#8a948e">這封信每週一早上 9 點自動寄出；沒有快到期的租約時不會寄。</p></div>`;
-  MailApp.sendEmail({ to: LD_TO, subject: `【租約到期提醒】${list.length ? list.length + " 間租約 " + LD_DAYS + " 天內到期" : "本週沒有快到期的租約"}`, htmlBody: html, name: "套房管理系統" });
+  MailApp.sendEmail({ to: C.to, subject: `【租約到期提醒】${list.length ? list.length + " 間租約 " + LD_DAYS + " 天內到期" : "本週沒有快到期的租約"}`, htmlBody: html, name: C.name });
 }

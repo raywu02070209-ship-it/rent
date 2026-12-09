@@ -8,10 +8,16 @@ import { initializeFirestore, collection, doc, onSnapshot, addDoc, setDoc, delet
   from "./fake-fs.js";
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject }
   from "./fake-st.js";
-const firebaseConfig = {}; const ADMIN_EMAILS = ["示範帳號"];
+const firebaseConfig = {}; const ADMIN_EMAILS = ["示範帳號"]; const APP = { id: "demo", name: "套房管理系統", notifyUrl: "", notifyKey: "" };
 
 const app = initializeApp(firebaseConfig);
 window.__adminEmails = ADMIN_EMAILS;
+window.__app = APP;
+// 同業客戶：把畫面上的系統名稱換成客戶自己的名稱
+if (APP.name && APP.name !== "套房管理系統"){
+  document.title = APP.name;
+  document.querySelectorAll("h1").forEach(h => { if (h.textContent.trim() === "套房管理系統") h.textContent = APP.name; });
+}
 const auth = getAuth(app);
 auth.languageCode = "zh-TW";   // 驗證信、重設密碼信用繁體中文
 const fs = initializeFirestore(app, { ignoreUndefinedProperties: true });

@@ -6,8 +6,8 @@ fb = (R/"js/fb.js").read_text(encoding="utf8")
 for mod in ("app", "auth", "firestore", "storage"):
     short = {"firestore": "fs", "storage": "st"}.get(mod, mod)
     fb = fb.replace(f'"https://www.gstatic.com/firebasejs/12.17.0/firebase-{mod}.js"', f'"./fake-{short}.js"')
-fb = fb.replace('import { firebaseConfig, ADMIN_EMAILS } from "./firebase-config.js";',
-                'const firebaseConfig = {}; const ADMIN_EMAILS = ["示範帳號"];')
+fb = fb.replace('import { firebaseConfig, ADMIN_EMAILS, APP } from "./firebase-config.js";',
+                'const firebaseConfig = {}; const ADMIN_EMAILS = ["示範帳號"]; const APP = { id: "demo", name: "套房管理系統", notifyUrl: "", notifyKey: "" };')
 assert "gstatic" not in fb and "firebase-config" not in fb
 (R/"js/demo/fb-demo.js").write_text("// 由 tools/make_demo.py 自動產生，請勿手動修改\n" + fb, encoding="utf8")
 

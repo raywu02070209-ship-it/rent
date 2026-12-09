@@ -6,16 +6,19 @@ const E = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&
 const nowISO = () => new Date().toISOString();
 const REQ_TYPE = { repair: "報修", purchase: "代購", assist: "其他協助" };
 // 房客送出申請／簽約時寄 Email 通知管理人（透過管理人自己的 Google Apps Script「套房管理通知」寄出；寄不出去也不影響房客送出）
-const NOTIFY_URL = "https://script.google.com/macros/s/AKfycbwp-YCHfFOhPEkIGRfVQA_6XutQgXcIwJ_jlh1SUC1tXFwzNXY8azpvt4WxAxD08LHk/exec";
+const APPC = () => window.__app || {};
+const APPNAME = () => APPC().name || "套房管理系統";
+const isAdminEmail = e => (window.__adminEmails || []).includes(String(e || "").toLowerCase());
 async function notifyAdmin(kind, subject, lines){
   try{
     const site = location.origin + location.pathname;
     const esc2 = t => String(t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-    const body = JSON.stringify({ key: "rent-chengrui-notify", kind, subject,
-      text: lines.join("\n") + "\n\n打開套房管理系統：" + site,
-      html: `<div style="font-family:sans-serif;font-size:15px;line-height:1.7">${lines.map(l => `<div>${esc2(l)}</div>`).join("")}<p style="margin-top:18px"><a href="${esc2(site)}" style="background:#2b5d52;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">打開套房管理系統</a></p></div>` });
+    if (!APPC().notifyUrl) return;
+    const body = JSON.stringify({ key: APPC().notifyKey, client: APPC().id || "", kind, subject,
+      text: lines.join("\n") + "\n\n打開" + APPNAME() + "：" + site,
+      html: `<div style="font-family:sans-serif;font-size:15px;line-height:1.7">${lines.map(l => `<div>${esc2(l)}</div>`).join("")}<p style="margin-top:18px"><a href="${esc2(site)}" style="background:#2b5d52;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">打開${esc2(APPNAME())}</a></p></div>` });
     // text/plain + no-cors：不觸發跨網域預檢，Apps Script 照樣收得到
-    await fetch(NOTIFY_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body, keepalive: true });
+    await fetch(APPC().notifyUrl, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body, keepalive: true });
   }catch(_){}
 }
 const REQ_STATUS = { new: "已送出，等待處理", todo: "已受理", doing: "處理中", done: "已完成", rejected: "不處理" };
@@ -525,7 +528,7 @@ function initReport(acc){
       <h2>電費</h2>${d.reads.length ? `<table><tr><th>抄表日</th><th>房號</th><th class="n">用電</th><th class="n">電費</th><th>狀態</th></tr>${d.reads.map(r => `<tr><td>${md(r.date)}</td><td>${E(r.room)}</td><td class="n">${fmt(r.kwh)} 度</td><td class="n">${r.settle === "owner" ? "—" : fmt(r.amount)}</td><td>${r.settle === "owner" ? `<span class="rp-c pre">房東自行結算</span>` : st(r.paid)}</td></tr>`).join("")}<tr class="tot"><td colspan="3">合計</td><td class="n">${fmt(d.elecAll)}</td><td>已收 ${fmt(d.elecGot)}</td></tr></table>` : `<p class="rp-none">這段期間沒有抄表紀錄。</p>`}
       <h2>修繕・代購（房東負擔）</h2>${d.repairs.length ? `<table><tr><th>日期</th><th>房號</th><th>事項</th><th class="n">金額</th></tr>${d.repairs.map(r => `<tr><td>${md(r.date)}</td><td>${E(r.room)}</td><td>${E(r.title)}</td><td class="n">${fmt(r.amount)}</td></tr>`).join("")}<tr class="tot"><td colspan="3">合計</td><td class="n">${fmt(d.repTot)}</td></tr></table>` : `<p class="rp-none">這段期間沒有房東負擔的修繕或代購。</p>`}
       ${d.events.length ? `<h2>租約異動與提醒</h2><table><tr><th>房號</th><th>事項</th><th>日期</th></tr>${d.events.map(x => `<tr><td>${E(x.room)}</td><td>${E(x.txt)}</td><td>${E(String(x.d || "").replace(/-/g, "/"))}</td></tr>`).join("")}</table>` : ""}
-      <div class="rp-foot">套房管理系統・${title}</div></div>`;
+      <div class="rp-foot">${E(APPNAME())}・${title}</div></div>`;
   }
   function draw(){
     if (view.hidden) return;
@@ -1038,7 +1041,7 @@ function initAdmin(){
         msgs.push("已停用 " + (a.email || a.id));
       }
       for (const [email, name, honor, phone] of want){
-        if (email === "raywu02070209@gmail.com"){ msgs.push("管理員帳號不用開通"); continue; }
+        if (isAdminEmail(email)){ msgs.push("管理員帳號不用開通"); continue; }
         const ex = accList.find(a => (a.email || a.id) === email);
         if (ex && ex.role === "owner"){ msgs.push(email + " 已是屋主帳號，未改成房客"); continue; }
         const ids = [...new Set([...((ex && ex.unitIds) || []), uid])];
@@ -1237,7 +1240,7 @@ function initAdmin(){
     const role = document.querySelector("input[name=accRole]:checked").value;
     const email = $("accEmail").value.trim().toLowerCase(), name = $("accName").value.trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err("請輸入正確的 Email。");
-    if (email === "raywu02070209@gmail.com") return err("這是管理員帳號，不用另外新增。");
+    if (isAdminEmail(email)) return err("這是管理員帳號，不用另外新增。");
     let data;
     if (role === "tenant"){
       const ids = [...document.querySelectorAll("#accUnits input:checked")].map(i => i.value);

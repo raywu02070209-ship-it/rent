@@ -2,7 +2,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
-    function isAdmin() { return signedIn() && request.auth.token.email == 'raywu02070209@gmail.com'; }
+    function isAdmin() { return signedIn() && request.auth.token.email in ['raywu02070209@gmail.com']; }
     // 只有管理員在「帳號權限」開通過的房客才算（讀 Firestore 的 access 資料）
     function isTenant() {
       return signedIn()
