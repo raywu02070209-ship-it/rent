@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/roles.css?v=20261209n">
+<link rel="stylesheet" href="css/roles.css?v=20261209o">
 <title>套房管理系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -181,6 +181,12 @@ tbody tr:last-child td{border-bottom:none}
 .expiring .ex-n{font-size:12.5px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb, currentColor 14%, transparent)}
 .expiring .ex-u{flex:1 1 16em}
 .expiring b{font-weight:700}
+.upd-bar{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 10px);z-index:9998;display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-radius:14px;background:var(--accent);color:var(--accent-ink);box-shadow:var(--shadow);font-weight:700;font-size:15px;max-width:calc(100vw - 24px)}
+.upd-bar[hidden]{display:none}
+.upd-bar button{font:inherit;font-size:14px;border:0;border-radius:10px;padding:8px 14px;cursor:pointer}
+#updBtn{background:var(--accent-ink);color:var(--accent)}
+#updLater{background:transparent;color:inherit;opacity:.85;font-weight:500}
+
 .att-list{display:flex;flex-direction:column;gap:6px}
 .att{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--sunk)}
 .att img,.att .att-ic{width:44px;height:44px;border-radius:6px;object-fit:cover;flex:none}
@@ -3451,10 +3457,36 @@ async function runBackup(withFiles){
 document.getElementById("bkFull").onclick = () => runBackup(true);
 document.getElementById("bkData").onclick = () => runBackup(false);
 </script>
-<script src="js/roles.js?v=20261209n"></script>
+<script src="js/roles.js?v=20261209o"></script>
 <script type="module">
-import "./js/fb.js?v=20261209n";
+import "./js/fb.js?v=20261209o";
 document.getElementById("authLoading").hidden = true;
+</script>
+<div id="updBar" class="upd-bar" hidden role="status"><span>系統有新版本</span><button type="button" id="updBtn">點這裡更新</button><button type="button" id="updLater" aria-label="稍後再說">稍後</button></div>
+<script>
+// 新版提醒：定期抓最新的 index.html 比對版本號，有新版就在上方提示，一按就載入新版（不用再手動清快取）
+(function(){
+  var V = "20261209o";
+  if (/demo\.html/.test(location.pathname)) return;
+  var shown = false, snoozeUntil = 0;
+  function check(){
+    if (shown || Date.now() < snoozeUntil || !navigator.onLine) return;
+    fetch(location.pathname.replace(/[^/]*$/, "") + "index.html?_=" + Date.now(), { cache: "no-store" })
+      .then(function(r){ return r.ok ? r.text() : ""; })
+      .then(function(t){
+        var m = t && t.match(/js\/roles\.js\?v=([\w]+)/);
+        if (m && m[1] !== V){ shown = true; var b = document.getElementById("updBar"); b.dataset.v = m[1]; b.hidden = false; }
+      }).catch(function(){});
+  }
+  document.getElementById("updBtn").onclick = function(){
+    var v = document.getElementById("updBar").dataset.v || Date.now();
+    location.replace(location.pathname.replace(/[^/]*$/, "") + "?v=" + v + location.hash);
+  };
+  document.getElementById("updLater").onclick = function(){ document.getElementById("updBar").hidden = true; shown = false; snoozeUntil = Date.now() + 30 * 60 * 1000; };
+  setTimeout(check, 4000);
+  setInterval(check, 10 * 60 * 1000);
+  document.addEventListener("visibilitychange", function(){ if (!document.hidden) check(); });
+})();
 </script>
 </body>
 </html>
