@@ -47,6 +47,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paid', 'paidDate', 'paidBy', 'payProof', 'payNote', 'updatedAt']);
     }
 
+    // 公告：房客可以讀（畫面只顯示發給自己房號的公告）
+    match /announcements/{id} { allow read: if hasRole('tenant'); }
+
     // 續約詢問：管理員建立；房客只能看自己房號的，並回覆要不要續約
     match /renewals/{id} {
       allow read: if hasRole('tenant') && myUnit(resource.data.unitId);

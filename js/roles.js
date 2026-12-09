@@ -58,7 +58,7 @@ hub.p.then(x => {
   if (!x) return;
   if (x.role === "tenant"){ initTenant(x.acc); initTenantRent(x.acc); }
   else if (x.role === "owner"){ initOwner(x.acc); const go = () => (typeof units !== "undefined" && document.querySelector("nav.views")) ? (initOwnerMeter(x.acc), initReport(x.acc)) : setTimeout(go, 50); go(); }
-  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? (initMeter(), initRent(), initReport(null), initRenewAdmin()) : setTimeout(go, 50); go(); }
+  else { initAdmin(); const go = () => (typeof db !== "undefined" && db && typeof units !== "undefined") ? (initMeter(), initRent(), initReport(null), initRenewAdmin(), initAnnounce()) : setTimeout(go, 50); go(); }
 });
 
 // 照片壓縮：最長邊 1600px，JPEG
@@ -77,6 +77,7 @@ function initTenant(acc){
   const box = document.createElement("div"); box.className = "tp"; box.id = "tenantApp";
   box.innerHTML = `
     <div class="tp-head"><img src="icon.png" alt=""><div><h1>房客服務</h1><p>${E(acc.name || "")}${ids.length ? "・" + ids.map(i => E(rooms[i] || "")).join("、") : ""}</p></div></div>
+    <section class="tp-ann" id="tpAnn" hidden></section>
     <section class="tp-card tp-renew" id="tpRenew" hidden></section>
     <section class="tp-card" id="tpContracts" hidden></section>
     <section class="tp-card" id="tpRent" hidden></section>
@@ -138,6 +139,19 @@ function initTenant(acc){
     }catch(e2){ err("送出失敗，請檢查網路後再試一次。"); }
     finally{ btn.disabled = false; btn.textContent = "送出申請"; }
   };
+
+  // 公告：管理人依物件發佈，顯示在最上方
+  { let anns = [];
+    const drawAnn = () => {
+      const el = $("tpAnn"), t = today();
+      const l = anns.filter(a => !a.until || a.until >= t).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 5);
+      el.hidden = !l.length; if (!l.length) return;
+      el.innerHTML = l.map(a => `<article class="tp-ann-i"><div class="tp-ann-h"><span class="tp-ann-tag">公告</span><small>${E(zhDate(new Date(a.createdAt).toLocaleDateString("sv-SE")))}</small></div>
+        <h3>${E(a.title)}</h3>${a.body ? `<p>${E(a.body).replace(/\n/g, "<br>")}</p>` : ""}${a.until ? `<small class="tp-ann-u">公告至 ${E(zhDate(a.until))}</small>` : ""}</article>`).join("");
+    };
+    if (ids.length) for (let i = 0; i < ids.length; i += 10){ const part = ids.slice(i, i + 10);
+      window.__fb.watch("announcements", l => { anns = anns.filter(a => !(a.unitIds || []).some(x => part.includes(x))).concat(l.filter(a => !anns.some(b => b.id === a.id))); drawAnn(); }, [["unitIds", "array-contains-any", part]]); }
+  }
 
   // 續約詢問：管理人推播詢問後，房客在這裡回覆
   { let rns = [], editing = "", lastList = [];
@@ -526,6 +540,89 @@ function initRent(){
   try{ if (localStorage.getItem("rl-view") === "rent") window.setView("rent"); }catch(_){}
 }
 
+
+/* ======================= 公告（管理員） ======================= */
+function initAnnounce(){
+  let anns = [], editing = null;
+  const tab = document.createElement("button"); tab.type = "button"; tab.role = "tab"; tab.id = "vAnn"; tab.dataset.view = "ann"; tab.setAttribute("aria-selected", "false"); tab.textContent = "公告";
+  document.querySelector("nav.views").appendChild(tab);
+  const view = document.createElement("div"); view.className = "view"; view.id = "viewAnn"; view.hidden = true;
+  ($("viewRent") || $("viewContracts")).after(view);
+  const origSetView = window.setView;
+  window.setView = function(v){ origSetView(v); view.hidden = v !== "ann"; tab.setAttribute("aria-selected", v === "ann"); if (v === "ann") draw(); };
+  tab.onclick = () => window.setView("ann");
+  const props = () => [...new Set(units.map(u => u.property).filter(Boolean))].sort();
+  const unitsOf = ps => units.filter(u => ps.includes(u.property)).map(u => u.id);
+  function draw(){   // 表單只在第一次、按修改或存檔後重畫（打字中不會被洗掉），清單每次更新
+    if (view.hidden) return;
+    if (!$("anFormBox")){ view.innerHTML = `<div id="anFormBox"></div><section class="mt-hist" id="anList"></section>`; drawForm(); }
+    drawList();
+  }
+  function drawForm(){
+    const ps = props(), e = editing || {}, sel = e.props || [];
+    $("anFormBox").innerHTML = `<section class="an-form">
+        <h3>${editing && editing.id ? "修改公告" : "發佈公告"}</h3>
+        <div class="an-props"><span>發給哪些物件的房客</span>
+          <label class="an-all"><input type="checkbox" id="anAll" ${ps.length && ps.every(p => sel.includes(p)) ? "checked" : ""}> 全部物件</label>
+          ${ps.map(p => `<label><input type="checkbox" data-anp="${E(p)}" ${sel.includes(p) ? "checked" : ""}> ${E(shortProp(p))}</label>`).join("")}</div>
+        <label class="field"><span>標題 *</span><input id="anTitle" maxlength="60" placeholder="例：12/15（一）上午 9～12 點停水" value="${E(e.title || "")}"></label>
+        <label class="field"><span>內容</span><textarea id="anBody" rows="4" maxlength="1000" placeholder="例：自來水公司管線維修，請提前儲水。">${E(e.body || "")}</textarea></label>
+        <label class="field"><span>顯示到哪天（選填，過了就自動消失）</span><input type="date" id="anUntil" value="${E(e.until || "")}"></label>
+        <label class="an-push"><input type="checkbox" id="anPush" ${editing && editing.id ? "" : "checked"}> 同時推播通知房客</label>
+        <p class="err" id="anErr" hidden></p>
+        <div class="an-act">${editing && editing.id ? `<button type="button" id="anCancel">取消修改</button>` : ""}<button type="button" class="primary" id="anSave">${editing && editing.id ? "儲存修改" : "發佈公告"}</button></div>
+      </section>`;
+    enhanceDates && enhanceDates($("anFormBox"));
+  }
+  function drawList(){
+    $("anList").innerHTML = `<h3>已發佈的公告</h3>${anns.length ? [...anns].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map(a => { const old = a.until && a.until < today();
+        return `<div class="an-row${old ? " old" : ""}"><div><b>${E(a.title)}</b>${old ? `<em>已過期</em>` : ""}<p>${E(a.body || "").replace(/\n/g, "<br>")}</p>
+          <small>${E(zhDate(new Date(a.createdAt).toLocaleDateString("sv-SE")))}・${(a.props || []).map(p => E(shortProp(p))).join("、")}${a.until ? "・顯示到 " + E(zhDate(a.until)) : ""}${a.pushed != null ? "・推播 " + E(a.pushed) + " 位房客" : ""}</small></div>
+          <span class="mt-ha"><button type="button" data-anedit="${E(a.id)}">修改</button><button type="button" data-anpush="${E(a.id)}">再推播</button><button type="button" class="danger" data-andel="${E(a.id)}">刪除</button></span></div>`; }).join("") : `<p class="hint">還沒有公告。</p>`}`;
+  }
+  const doPush = async a => {
+    const items = (a.unitIds || []).filter(id => { const u = units.find(x => x.id === id); return u && (window.__rented ? window.__rented(u) : u.tenant); })
+      .map(id => ({ unitId: id, tag: "ann-" + a.id, title: "公告：" + a.title, body: (a.body || "").replace(/\s+/g, " ").slice(0, 150) || "請打開系統查看公告內容。" }));
+    if (!items.length) return null;
+    const res = await pushToUnits(items);
+    if (res) window.__fb.setDoc("announcements/" + a.id, { pushed: Object.values(res).filter(r => r.sent > 0).length }, true).catch(() => {});
+    return { res, names: Object.fromEntries(items.map(i => { const u = units.find(x => x.id === i.unitId); return [i.unitId, (u.room || "") + (u.tenant ? " " + u.tenant + (u.honor || "") : "")]; })) };
+  };
+  view.addEventListener("change", e => {
+    if (e.target.id === "anAll") view.querySelectorAll("[data-anp]").forEach(c => c.checked = e.target.checked);
+    else if (e.target.dataset.anp !== undefined){ const all = [...view.querySelectorAll("[data-anp]")]; $("anAll").checked = all.every(c => c.checked); }
+  });
+  view.addEventListener("click", async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.id === "anCancel"){ editing = null; drawForm(); return; }
+    if (b.dataset.anedit){ editing = anns.find(a => a.id === b.dataset.anedit) || null; drawForm(); view.scrollIntoView({ behavior: "smooth" }); return; }
+    if (b.dataset.andel){
+      if (b.dataset.armed !== "1"){ b.dataset.armed = "1"; b.textContent = "確定刪除？"; return; }
+      await window.__fb.deleteDoc("announcements/" + b.dataset.andel).catch(() => toast("刪除失敗")); toast("已刪除公告"); return; }
+    if (b.dataset.anpush){
+      const a = anns.find(x => x.id === b.dataset.anpush); if (!a) return;
+      b.disabled = true; b.textContent = "推播中…"; const r = await doPush(a);
+      toastLong(r ? pushResultMsg(r.res, r.names) : "這些物件目前沒有出租中的房客"); b.disabled = false; b.textContent = "再推播"; return; }
+    if (b.id === "anSave"){
+      const err = m => { $("anErr").textContent = m; $("anErr").hidden = !m; };
+      const ps = [...view.querySelectorAll("[data-anp]:checked")].map(c => c.dataset.anp), title = $("anTitle").value.trim(), body = $("anBody").value.trim(), until = $("anUntil").value || "";
+      if (!ps.length) return err("請勾選要發給哪些物件。");
+      if (!title) return err("請輸入標題。");
+      err(""); b.disabled = true; b.textContent = "儲存中…";
+      try{
+        const d = { title, body, until, props: ps, unitIds: unitsOf(ps), updatedAt: nowISO() };
+        let id = editing && editing.id;
+        if (id) await window.__fb.setDoc("announcements/" + id, d, true);
+        else id = await window.__fb.addDoc("announcements", { ...d, createdAt: nowISO() });
+        const push = $("anPush").checked; editing = null; drawForm();
+        if (push){ const r = await doPush({ id, ...d }); toastLong((r ? pushResultMsg(r.res, r.names) : "已發佈（這些物件目前沒有出租中的房客）")); }
+        else toast("已儲存公告");
+      }catch(_){ b.disabled = false; b.textContent = "發佈公告"; err("儲存失敗，請再試一次。"); }
+    }
+  });
+  window.__fb.watch("announcements", l => { anns = l; draw(); });
+  afterRender(() => { if (!view.hidden) drawList(); });
+}
 
 /* ======================= 續約詢問（管理員） ======================= */
 function initRenewAdmin(){
